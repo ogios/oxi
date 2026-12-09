@@ -1,7 +1,4 @@
-//! "Needs you" and "Running": chats across all projects that are working or waiting on the
-//! user and are not already visible in an unfolded project below. Each row carries its
-//! project's color and name, so work running elsewhere stays one click away without repeating
-//! rows the sidebar already shows.
+//! Running chats across projects and offscreen chats that need attention.
 
 use super::*;
 
@@ -27,22 +24,15 @@ pub(crate) struct ActivityItem {
     pub wi: usize,
     pub si: usize,
     pub activity: Activity,
+    offscreen: bool,
 }
 
 impl OxiApp {
-    /// Working or waiting chats whose rows are not drawn in place: their project or work tree
-    /// is folded (or an Orchestrator worker's, which has no row), and they are not the chat
-    /// open in the main view.
-    pub(crate) fn sidebar_offscreen_activity(&self) -> Vec<ActivityItem> {
+    pub(crate) fn sidebar_activity(&self) -> Vec<ActivityItem> {
         let mut items = Vec::new();
         for (wi, workspace) in self.conv.workspaces.iter().enumerate() {
-            if self.sidebar_chats_expanded(wi) {
-                continue;
-            }
+            let expanded = self.sidebar_chats_expanded(wi);
             for (si, session) in workspace.sessions.iter().enumerate() {
-                if self.sidebar_session_kept_when_folded(wi, si) {
-                    continue;
-                }
                 // An orchestrator worker's chat shows above its lead's composer instead.
                 if self.hidden_worker_chat(session.session_file.as_deref()) {
                     continue;
@@ -59,7 +49,15 @@ impl OxiApp {
                 } else {
                     continue;
                 };
-                items.push(ActivityItem { wi, si, activity });
+                let offscreen = !expanded && !self.sidebar_session_kept_when_folded(wi, si);
+                if activity == Activity::Running || offscreen {
+                    items.push(ActivityItem {
+                        wi,
+                        si,
+                        activity,
+                        offscreen,
+                    });
+                }
             }
         }
         // Blocked runs first, then failures, then finished replies; stable within each.
@@ -69,10 +67,10 @@ impl OxiApp {
 
     /// The two sections above the projects. Returns whether the selection changed.
     pub(super) fn render_sidebar_inbox(&mut self, ui: &mut Ui, show: bool) -> bool {
-        let items = self.sidebar_offscreen_activity();
+        let items = self.sidebar_activity();
         let hidden = &mut self.conv.sidebar.hidden_activity;
         hidden.clear();
-        for item in &items {
+        for item in items.iter().filter(|item| item.offscreen) {
             let counts = hidden.entry(item.wi).or_default();
             if item.activity.needs_you() {
                 counts.0 += 1;
@@ -126,7 +124,9 @@ impl OxiApp {
 
     /// One chat: status glyph, title, and its project tag (color dot + name) on the right.
     fn render_inbox_row(&self, ui: &mut Ui, item: ActivityItem) -> bool {
-        let ActivityItem { wi, si, activity } = item;
+        let ActivityItem {
+            wi, si, activity, ..
+        } = item;
         let title = sidebar_session_title_display(&self.conv.workspaces[wi].sessions[si].title);
         let top = self.sidebar_top_project(wi);
         let project = self.sidebar_project_label(top);

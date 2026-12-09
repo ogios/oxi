@@ -392,7 +392,7 @@ impl OxiApp {
 
     /// Rows a folded list still draws: the chat open in the main view or beside it, and one
     /// being renamed. Running and waiting chats of a folded list move to the sidebar's
-    /// "Needs you" and "Running" sections instead (see `sidebar_offscreen_activity`).
+    /// "Needs you" and "Running" sections instead (see `sidebar_activity`).
     pub(super) fn sidebar_session_kept_when_folded(&self, wi: usize, si: usize) -> bool {
         let key = self.session_key(wi, si);
         key == self.active_session_key()

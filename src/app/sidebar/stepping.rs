@@ -206,7 +206,7 @@ impl OxiApp {
         let daily = q.is_empty() && !self.conv.sidebar.history;
         if daily {
             stops.extend(
-                self.sidebar_offscreen_activity()
+                self.sidebar_activity()
                     .into_iter()
                     .map(|item| SidebarStop::Chat(self.session_key(item.wi, item.si))),
             );
@@ -682,7 +682,9 @@ mod tests {
                 |ui| app.render_sidebar(ui),
             );
         }
-        let drawn = app.conv.sidebar.drawn_stops.clone();
+        let mut drawn = app.conv.sidebar.drawn_stops.clone();
+        let mut seen = std::collections::HashSet::new();
+        drawn.retain(|stop| seen.insert(*stop));
         assert!(!drawn.is_empty(), "{case}: rows were drawn");
         assert_eq!(app.sidebar_stops(ctx), drawn, "{case}");
     }
@@ -1266,11 +1268,34 @@ mod tests {
     }
 
     #[test]
+    fn running_section_keeps_the_open_chat_until_it_finishes() {
+        let mut app = app();
+        app.active_session_mut()
+            .messages
+            .push(crate::model::ChatMessage::streaming_assistant(None));
+        let listed = |app: &OxiApp| {
+            app.sidebar_activity().iter().any(|item| {
+                app.session_key(item.wi, item.si) == app.active_session_key()
+                    && item.activity == super::super::inbox::Activity::Running
+            })
+        };
+        assert!(listed(&app));
+        app.conv.workspaces[0].sidebar_folded = true;
+        assert!(listed(&app));
+        app.active_session_mut()
+            .messages
+            .last_mut()
+            .unwrap()
+            .finish_streaming();
+        assert!(!listed(&app));
+    }
+
+    #[test]
     fn a_hidden_work_tree_leaves_each_waiting_chat_listed_once() {
         let mut app = app_with_a_hidden_worker();
         let ctx = egui::Context::default();
         let inbox = |app: &OxiApp, wi, si| {
-            app.sidebar_offscreen_activity()
+            app.sidebar_activity()
                 .iter()
                 .any(|item| (item.wi, item.si) == (wi, si))
         };

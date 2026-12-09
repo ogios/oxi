@@ -3730,7 +3730,7 @@ fn review_project_sidebar(rec: &mut Recorder<'_>) {
             app.conv.sidebar.open,
             app.conv.sidebar.mode == super::state::SidebarMode::Chats,
             app.conv.active_workspace,
-            app.sidebar_offscreen_activity()
+            app.sidebar_activity()
         );
     }
     for label in ["Needs you · 2", "Running · 1"] {
