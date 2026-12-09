@@ -48,9 +48,17 @@ fn user_attachments_equal(left: &[UserAttachment], right: &[UserAttachment]) -> 
                     },
                 ) => left_mime == right_mime && left_data == right_data,
                 (
-                    UserAttachment::Text { name: a, text: b },
-                    UserAttachment::Text { name: c, text: d },
-                ) => a == c && b == d,
+                    UserAttachment::Text {
+                        name: a,
+                        text: b,
+                        quote: q1,
+                    },
+                    UserAttachment::Text {
+                        name: c,
+                        text: d,
+                        quote: q2,
+                    },
+                ) => a == c && b == d && q1 == q2,
                 _ => false,
             })
 }

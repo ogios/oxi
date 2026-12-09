@@ -544,7 +544,7 @@ fn render_user_attachments(ui: &mut Ui, msg_idx: usize, attachments: &[UserAttac
         ui.spacing_mut().item_spacing = eframe::egui::vec2(6.0, 6.0);
         for (i, att) in attachments.iter().enumerate() {
             match att {
-                UserAttachment::Text { name, text } => {
+                UserAttachment::Text { name, text, .. } => {
                     if ui
                         .button(format!(
                             "{ICON_FILE} {name} · {} lines",

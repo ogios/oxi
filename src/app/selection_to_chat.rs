@@ -57,6 +57,7 @@ fn selection_attachment(content: &str, start: usize, end: usize, path: &str) -> 
         format!("{path}:{first_line}-{last_line}")
     };
     UserAttachment::Text {
+        quote: None,
         name,
         text: format!("```{lang}\n{}\n```", snippet.trim_end_matches('\n')),
     }
@@ -71,7 +72,7 @@ mod tests {
         let content = "fn a() {}\nfn b() {\n    1\n}\nfn c() {}\n";
         let start = content.find("fn b").unwrap();
         let end = content.find("fn c").unwrap();
-        let UserAttachment::Text { name, text } =
+        let UserAttachment::Text { name, text, .. } =
             selection_attachment(content, start, end, "src/x.rs")
         else {
             panic!("text attachment expected");
@@ -84,7 +85,7 @@ mod tests {
     fn single_line_and_multibyte_selection() {
         let content = "ăâ\nîș ț\n";
         let start = content.chars().position(|c| c == 'î').unwrap();
-        let UserAttachment::Text { name, text } =
+        let UserAttachment::Text { name, text, .. } =
             selection_attachment(content, start, start + 2, "notes.md")
         else {
             panic!("text attachment expected");

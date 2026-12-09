@@ -496,7 +496,7 @@ fn diff_comments(rec: &mut Recorder<'_>) {
     rec.app().attach_review_comments();
     let texts = &rec.app().conv.composer.pending_texts;
     assert!(
-        matches!(texts.last(), Some(crate::model::UserAttachment::Text { name, text })
+        matches!(texts.last(), Some(crate::model::UserAttachment::Text { name, text, .. })
         if name == "Review comments (2)" && text.contains("Use a module docstring"))
     );
     rec.harness.run_steps(3);

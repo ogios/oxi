@@ -108,6 +108,7 @@ impl OxiApp {
              wrong and a suggested fix. If it all looks right, say so."
         );
         let diff = UserAttachment::Text {
+            quote: None,
             name: REVIEW_ATTACHMENT.to_string(),
             text: diff,
         };
@@ -196,7 +197,7 @@ pub(crate) fn review_followup(messages: &[ChatMessage], start: usize) -> Option<
     let reviewer = run.iter().rev().find_map(|m| m.route.as_deref())?.provider;
     // The author is whoever made the reviewed turn, named by the attachment's first line.
     let (before, after) = request.attachments.iter().find_map(|a| match a {
-        UserAttachment::Text { name, text } if name == REVIEW_ATTACHMENT => text
+        UserAttachment::Text { name, text, .. } if name == REVIEW_ATTACHMENT => text
             .lines()
             .next()?
             .strip_prefix(TURN_LINE)?
@@ -245,6 +246,7 @@ mod tests {
         ChatMessage::user(
             "Review",
             &[UserAttachment::Text {
+                quote: None,
                 name: REVIEW_ATTACHMENT.into(),
                 text: format!("{TURN_LINE}{before}..{after}\n# Full diff: ...\n\ndiff"),
             }],

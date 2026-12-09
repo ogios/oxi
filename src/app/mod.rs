@@ -47,6 +47,7 @@ pub(crate) mod mentions;
 mod menu_bar;
 mod notify;
 mod queue;
+pub(crate) mod quote;
 mod remote;
 mod review;
 mod review_comments;

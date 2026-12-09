@@ -21,6 +21,7 @@ impl OxiApp {
             .composer
             .pending_texts
             .push(crate::model::UserAttachment::Text {
+                quote: None,
                 name,
                 text: text.to_owned(),
             });

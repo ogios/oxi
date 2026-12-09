@@ -180,10 +180,11 @@ impl OxiApp {
                     } else {
                         text
                     };
-                    self.conv
-                        .composer
-                        .pending_texts
-                        .push(UserAttachment::Text { name, text });
+                    self.conv.composer.pending_texts.push(UserAttachment::Text {
+                        name,
+                        text,
+                        quote: None,
+                    });
                     Outcome::Attached
                 }
                 None => Outcome::Refused(format!(
@@ -214,6 +215,7 @@ impl OxiApp {
             Ok(Ok(text)) => {
                 let lang = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 self.conv.composer.pending_texts.push(UserAttachment::Text {
+                    quote: None,
                     name,
                     text: format!("```{lang}\n{}\n```", text.trim_end_matches('\n')),
                 });

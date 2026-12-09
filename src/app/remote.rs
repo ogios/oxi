@@ -127,7 +127,7 @@ impl RemoteState {
         &self.clients[host]
     }
 
-    fn connected(&self, host: &str) -> Option<&Client> {
+    pub(super) fn connected(&self, host: &str) -> Option<&Client> {
         self.clients
             .get(host)
             .filter(|c| c.state() == ConnState::Connected)
@@ -156,7 +156,13 @@ fn attachment_json(attachment: &UserAttachment) -> Value {
             "mime": mime,
             "data": base64::engine::general_purpose::STANDARD.encode(data),
         }),
-        UserAttachment::Text { name, text } => json!({"name": name, "text": text}),
+        UserAttachment::Text { name, text, quote } => {
+            let mut value = json!({"name": name, "text": text});
+            if let Some(source) = quote {
+                value["quote"] = json!(source.as_ref());
+            }
+            value
+        }
     }
 }
 

@@ -73,6 +73,10 @@ pub(super) fn attachment_param(value: &Value) -> Option<UserAttachment> {
         });
     }
     Some(UserAttachment::Text {
+        quote: value
+            .get("quote")
+            .and_then(|q| serde_json::from_value(q.clone()).ok())
+            .map(std::sync::Arc::new),
         name: value["name"]
             .as_str()
             .unwrap_or("Attached text")
@@ -144,7 +148,11 @@ pub(super) fn file_attachment(root: &str, value: &Value) -> Result<UserAttachmen
             " oxi could not read its text; open the file with your tools if you need its content.",
         ),
     }
-    Ok(UserAttachment::Text { name, text })
+    Ok(UserAttachment::Text {
+        name,
+        text,
+        quote: None,
+    })
 }
 
 /// A file name safe on every OS, from what a client sent.

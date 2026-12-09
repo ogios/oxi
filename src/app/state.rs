@@ -934,6 +934,7 @@ pub struct TranscriptState {
     /// File lists and view state of "N files changed" cards under agent turns.
     pub turn_changes: super::turn_changes::TurnChangesCache,
     pub evidence: super::evidence_card::EvidenceCardCache,
+    pub(super) quote: Option<super::quote::QuoteDraft>,
     /// Right-click menu of a transcript message (fork, copy).
     pub message_menu: Option<super::fork::MessageMenu>,
     /// The transcript's text selection as it was when a right-click began. egui collapses a
@@ -966,6 +967,7 @@ impl Default for TranscriptState {
             rendered: Default::default(),
             turn_changes: Default::default(),
             evidence: Default::default(),
+            quote: None,
             message_menu: None,
             held_selection: None,
             copy_held_selection: false,

@@ -106,7 +106,8 @@ pub fn selectable_text_job_with_links(ui: &mut Ui, mut job: LayoutJob, links: &[
         Stroke::NONE,
     );
     ui.visuals_mut().selection = saved;
-    let backgrounds = section_background_shapes(&original, rect.left_top(), &section_backgrounds);
+    let mut backgrounds =
+        section_background_shapes(&original, rect.left_top(), &section_backgrounds);
     // egui 0.35 exposes label selection through its painted galley. Each selected row has
     // exactly four appended background vertices. Keep its cross-label drag/copy handling,
     // replace only those quads with our editor contour, and preserve original glyph colors.
@@ -154,6 +155,14 @@ pub fn selectable_text_job_with_links(ui: &mut Ui, mut job: LayoutJob, links: &[
             });
         }
     });
+    crate::app::quote::mark_label(
+        ui,
+        &response,
+        &original,
+        rect.left_top(),
+        &rects,
+        &mut backgrounds,
+    );
     ui.painter()
         .set(background_slot, eframe::egui::Shape::Vec(backgrounds));
     ui.painter().set(
@@ -321,6 +330,14 @@ fn apply_highlight(job: &mut LayoutJob, ranges: &[std::ops::Range<usize>], fill:
 fn use_emoji_font(job: &mut LayoutJob) {
     use eframe::egui::epaint::text::ByteIndex;
     use unicode_segmentation::UnicodeSegmentation as _;
+    if !job.text.chars().any(|c| {
+        matches!(
+            c,
+            '\u{1f000}'..='\u{1faff}' | '\u{fe0f}' | '\u{20e3}' | '\u{200d}'
+        )
+    }) {
+        return;
+    }
     let emoji_ranges: Vec<_> = job
         .text
         .grapheme_indices(true)

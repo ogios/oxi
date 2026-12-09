@@ -243,7 +243,7 @@ fn files_are_saved_in_the_workspace_with_their_text() {
     let send = |name: &str, bytes: &[u8]| {
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
         match file_attachment(&root_str, &json!({"name": name, "file": data})).unwrap() {
-            UserAttachment::Text { name, text } => (name, text),
+            UserAttachment::Text { name, text, .. } => (name, text),
             UserAttachment::Image { .. } => panic!("a file is not an image"),
         }
     };

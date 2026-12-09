@@ -297,7 +297,7 @@ impl OxiApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 5.0);
             for (index, attachment) in self.conv.composer.pending_texts.iter().enumerate() {
-                if let crate::model::UserAttachment::Text { name, text } = attachment {
+                if let crate::model::UserAttachment::Text { name, text, .. } = attachment {
                     let lines = text.lines().count();
                     Frame::new()
                         .fill(c_bg_input())

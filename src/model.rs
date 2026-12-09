@@ -136,8 +136,29 @@ pub enum MsgRole {
 /// User message attachment; pasted text remains separate from the visible prompt.
 #[derive(Clone)]
 pub enum UserAttachment {
-    Image { mime: String, data: Vec<u8> },
-    Text { name: String, text: String },
+    Image {
+        mime: String,
+        data: Vec<u8>,
+    },
+    Text {
+        name: String,
+        text: String,
+        quote: Option<std::sync::Arc<QuoteSource>>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteSource {
+    pub passage: String,
+    pub spans: Vec<QuoteSpan>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuoteSpan {
+    pub message: usize,
+    pub label: usize,
+    pub chars: std::ops::Range<usize>,
+    pub excerpt: String,
 }
 
 /// The last non-empty answer text of an assistant run, trimmed.
@@ -175,6 +196,7 @@ impl ChatMessage {
             if let UserAttachment::Text {
                 name,
                 text: content,
+                ..
             } = attachment
             {
                 text.push_str(&format!("\n\n[Attached text: {name}]\n{content}"));

@@ -76,8 +76,12 @@ fn user_content_to_json(text: &str, attachments: &[UserAttachment]) -> Value {
 
     for attachment in attachments {
         match attachment {
-            UserAttachment::Text { name, text } => {
-                blocks.push(json!({"type": "text_attachment", "name": name, "text": text}))
+            UserAttachment::Text { name, text, quote } => {
+                let mut block = json!({"type": "text_attachment", "name": name, "text": text});
+                if let Some(source) = quote {
+                    block["quote"] = json!(source.as_ref());
+                }
+                blocks.push(block);
             }
             UserAttachment::Image { mime, data } => blocks.push(json!({
                 "type": "image",
@@ -199,6 +203,7 @@ mod tests {
             is_summary: false,
             attachments: vec![
                 UserAttachment::Text {
+                    quote: None,
                     name: "pasted-1.txt".into(),
                     text: payload.clone(),
                 },
@@ -220,7 +225,7 @@ mod tests {
         assert_eq!(restored.len(), 1);
         assert_eq!(restored[0].text, "Inspect this");
         assert!(
-            matches!(&restored[0].attachments[0], UserAttachment::Text { name, text } if name == "pasted-1.txt" && text == &payload)
+            matches!(&restored[0].attachments[0], UserAttachment::Text { name, text, .. } if name == "pasted-1.txt" && text == &payload)
         );
         assert!(restored[0].user_prompt_text().ends_with(&payload));
         assert!(crate::session_store::dedupe::chat_messages_equal(

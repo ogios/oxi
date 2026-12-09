@@ -213,8 +213,9 @@ fn run_gallery(rec: &mut Recorder<'_>) {
         return;
     }
 
-    if std::env::var_os("OXI_SELECTION_REVIEW").is_some() {
-        review_selection_flicker(rec);
+    let review_quote = std::env::var_os("OXI_QUOTE_REVIEW").is_some();
+    if review_quote || std::env::var_os("OXI_SELECTION_REVIEW").is_some() {
+        review_selection_flicker(rec, review_quote);
         return;
     }
 
@@ -1976,6 +1977,8 @@ impl Recorder<'_> {
         let mut frame = eframe::Frame::_new_kittest();
         let mut times = Vec::with_capacity(frames);
         let mut repaint_causes = Vec::new();
+        let mut consecutive_layouts = 0;
+        let mut max_consecutive_layouts = 0;
         for i in 0..WARM_UP + frames {
             let app = self.harness.state_mut();
             let mut raw = egui::RawInput {
@@ -2006,6 +2009,12 @@ impl Recorder<'_> {
             let _ = ctx.tessellate(output.shapes, output.pixels_per_point);
             if i >= WARM_UP {
                 times.push(started.elapsed());
+                if output.platform_output.num_completed_passes > 1 {
+                    consecutive_layouts += 1;
+                    max_consecutive_layouts = max_consecutive_layouts.max(consecutive_layouts);
+                } else {
+                    consecutive_layouts = 0;
+                }
             } else if i < 3 && std::env::var_os("OXI_COLD_FRAMES").is_some() {
                 println!(
                     "PROFILE   cold frame {i} of {label}: {:.2} ms",
@@ -2019,6 +2028,12 @@ impl Recorder<'_> {
                     .map(|c| format!("{}:{} {}", c.file, c.line, c.reason))
                     .collect();
             }
+        }
+        if label.starts_with("quote ") {
+            assert!(
+                max_consecutive_layouts < 3,
+                "{label}: {max_consecutive_layouts} consecutive multi-pass frames"
+            );
         }
         times.sort();
         let mean = times.iter().sum::<Duration>() / frames as u32;
@@ -3245,7 +3260,7 @@ fn review_evidence_ui(rec: &mut Recorder<'_>) {
 
 /// Escape over an editor selection, and a right-press inside a transcript selection, must not
 /// paint the selection differently for a frame (`OXI_SELECTION_REVIEW=1`).
-fn review_selection_flicker(rec: &mut Recorder<'_>) {
+fn review_selection_flicker(rec: &mut Recorder<'_>, review_quote: bool) {
     use egui::PointerButton::{Primary, Secondary};
     let button = |pos, button, pressed| Event::PointerButton {
         pos,
@@ -3293,7 +3308,11 @@ fn review_selection_flicker(rec: &mut Recorder<'_>) {
         .next()
         .expect("reply on screen");
     let from = rect.left_top() + egui::vec2(3.0, 4.0);
-    let to = rect.right_bottom() - egui::vec2(3.0, 4.0);
+    let to = if review_quote {
+        rect.left_top() + egui::vec2(rect.width() * 0.6, 4.0)
+    } else {
+        rect.right_bottom() - egui::vec2(3.0, 4.0)
+    };
     rec.harness.event(Event::PointerMoved(from));
     rec.harness.run_steps(2);
     rec.harness.event(button(from, Primary, true));
@@ -3306,6 +3325,49 @@ fn review_selection_flicker(rec: &mut Recorder<'_>) {
     rec.harness.event(button(to, Primary, false));
     rec.harness.run_steps(2);
     assert!(selection(rec), "the reply is selected");
+    if review_quote {
+        rec.app().conv.composer.input = "Existing draft".into();
+        rec.harness.run_steps(4);
+        let click = |rec: &mut Recorder<'_>, label: &str| {
+            let rect = rec.harness.get_by_label(label).rect();
+            let pos = (rect.center().to_vec2() / SCALE).to_pos2();
+            rec.harness.hover_at(pos);
+            rec.harness.step();
+            for pressed in [true, false] {
+                rec.harness.event(button(pos, Primary, pressed));
+                rec.harness.step();
+            }
+            rec.harness.run_steps(3);
+        };
+        click(rec, "Quote");
+        rec.harness.event(Event::Text("Why this delay?".into()));
+        rec.harness.step();
+        click(rec, "Add quote");
+        assert_eq!(rec.app().conv.composer.input, "Existing draft");
+        assert!(matches!(rec.app().conv.composer.pending_texts.as_slice(),
+            [crate::model::UserAttachment::Text { text, .. }] if text.contains("back off") && !text.contains("whole selection story") && text.ends_with("Why this delay?")));
+        assert!(
+            matches!(&rec.app().conv.composer.pending_texts[0], crate::model::UserAttachment::Text {quote:Some(q),..} if !q.spans.is_empty())
+        );
+        rec.harness.run_steps(4);
+        let mark = from + egui::vec2(12.0, 3.0);
+        rec.harness.hover_at(mark);
+        rec.harness.step();
+        for pressed in [true, false] {
+            rec.harness.event(button(mark, Primary, pressed));
+            rec.harness.step();
+        }
+        rec.harness.run_steps(3);
+        rec.harness.event(Event::Text(" Updated".into()));
+        rec.harness.step();
+        click(rec, "Save quote");
+        assert!(
+            matches!(rec.app().conv.composer.pending_texts.as_slice(), [crate::model::UserAttachment::Text {text,..}] if text.contains("Updated"))
+        );
+        rec.profile("quote idle", false);
+        rec.profile_scroll("quote scroll");
+        return;
+    }
     let middle = rect.center();
     rec.harness.event(Event::PointerMoved(middle));
     rec.harness.run_steps(3);

@@ -658,7 +658,9 @@ impl OxiApp {
         }
         self.render_subagent_roster(ui);
         let transcript_h = scroll_budget.min(ui.available_height()).max(40.0);
+        self.prepare_quote_marks(ui.ctx());
         let copy_selection = self.hold_selection_for_message_menu(ui.ctx());
+        let capture_quote = !copy_selection && self.begin_quote_capture(ui);
         let wi = self.conv.active_workspace;
         let si = self.conv.workspaces[wi].active;
 
@@ -756,7 +758,6 @@ impl OxiApp {
         crate::ui::messages::set_turn_stalled(ui.ctx(), stall.is_some());
         crate::ui::messages::set_turn_busy(ui.ctx(), self.active_waiting_response());
         crate::ui::messages::set_background_tools(ui.ctx(), bg_tool_ids);
-        let mut painted_scroll_offset = 0.0;
         let mut find_count = 0;
         let scroll_output = ScrollArea::vertical()
             .max_width(scroll_outer_w)
@@ -771,8 +772,7 @@ impl OxiApp {
                 ..Default::default()
             })
             .stick_to_bottom(stick_bottom)
-            .show_viewport(ui, |ui, viewport| {
-                painted_scroll_offset = viewport.min.y;
+            .show(ui, |ui| {
                 let viewport_w = ui.max_rect().width();
                 ui.set_max_width(viewport_w);
                 let col_w = column_center_w.min(crate::theme::chat_column_max_width(ui.ctx()));
@@ -950,6 +950,7 @@ impl OxiApp {
                                     && messages[start].role == MsgRole::Assistant)
                                     .then(|| super::review::review_followup(messages, start))
                                     .flatten();
+                                super::quote::quote_unit(ui.ctx(), Some(start));
                                 ui.scope_builder(egui::UiBuilder::new().id(unit_id), |ui| {
                                     if messages[start].role == MsgRole::Assistant {
                                         let previous_agent = messages[..start]
@@ -973,6 +974,7 @@ impl OxiApp {
                                         );
                                     }
                                 });
+                                super::quote::quote_unit(ui.ctx(), None);
                                 if !evidence.is_empty() {
                                     ui.scope_builder(
                                         egui::UiBuilder::new().id(unit_id.with("evidence")),
@@ -1191,17 +1193,6 @@ impl OxiApp {
             scroll_output.inner_rect.intersect(ui.clip_rect()),
         ));
 
-        // ScrollArea clamps to the new bottom after painting. Resizing or streaming can
-        // reflow the transcript substantially, so present the pass using that final offset
-        // instead of flashing one frame at the previous width's scroll position.
-        if !manual_layout_change
-            && !user_has_selection
-            && (scroll_output.state.offset.y - painted_scroll_offset).abs()
-                > 0.5 / ui.pixels_per_point()
-        {
-            ui.ctx().request_discard("transcript scroll changed");
-        }
-
         if self.conv.transcript.find.is_some() {
             let col_w = column_center_w.min(crate::theme::chat_column_max_width(ui.ctx()));
             let pad = ((column_center_w - col_w) * 0.5).max(0.0);
@@ -1232,12 +1223,13 @@ impl OxiApp {
             }
         }
 
-        if copy_selection {
+        if copy_selection || capture_quote {
             // The labels have gathered the selected text; nothing outside the transcript (the
             // terminal reads Copy as Ctrl+C) may see the synthetic event.
             ui.ctx()
                 .input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Copy)));
         }
+        self.render_quote(ui.ctx());
         self.render_message_menu(ui.ctx());
 
         // A blocked agent (approval or question card at the tail) turns the plain arrow into an

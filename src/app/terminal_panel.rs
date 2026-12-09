@@ -391,6 +391,7 @@ impl OxiApp {
         };
         let title = term.display_title(tab_index);
         let attachment = UserAttachment::Text {
+            quote: None,
             name: format!("terminal: {title}"),
             text: format!("```\n{}\n```", content.trim_end_matches('\n')),
         };

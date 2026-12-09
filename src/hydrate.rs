@@ -117,6 +117,9 @@ fn parse_user_message(m: &Value) -> (String, Vec<UserAttachment>) {
                 "text_attachment" => {
                     if let (Some(name), Some(text)) = (p["name"].as_str(), p["text"].as_str()) {
                         attachments.push(UserAttachment::Text {
+                            quote: serde_json::from_value(p["quote"].clone())
+                                .ok()
+                                .map(std::sync::Arc::new),
                             name: name.into(),
                             text: text.into(),
                         });

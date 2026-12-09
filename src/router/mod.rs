@@ -191,7 +191,7 @@ fn message_chars(m: &ChatMessage) -> usize {
         + m.attachments
             .iter()
             .map(|a| match a {
-                crate::model::UserAttachment::Text { name, text } => name.len() + text.len(),
+                crate::model::UserAttachment::Text { name, text, .. } => name.len() + text.len(),
                 _ => 0,
             })
             .sum::<usize>()

@@ -247,6 +247,7 @@ impl OxiApp {
         }
         self.save_comments();
         self.conv.composer.pending_texts.push(UserAttachment::Text {
+            quote: None,
             name: format!("{ATTACHMENT} ({})", comments.len()),
             text: format_comments(&comments),
         });

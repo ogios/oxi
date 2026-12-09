@@ -152,7 +152,7 @@ pub(crate) fn user_content_to_openai(text: &str, attachments: &[UserAttachment])
 
     for attachment in attachments {
         match attachment {
-            UserAttachment::Text { name, text } => {
+            UserAttachment::Text { name, text, .. } => {
                 blocks.push(
                     json!({"type": "text", "text": format!("[Attached text: {name}]\n{text}")}),
                 );
@@ -448,6 +448,7 @@ mod tests {
         let payload = "  începe\n@src/main.rs\n/compact\n".repeat(500);
         let attachments = vec![
             UserAttachment::Text {
+                quote: None,
                 name: "pasted-1.txt".into(),
                 text: payload.clone(),
             },

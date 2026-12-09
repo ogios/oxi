@@ -563,11 +563,20 @@ impl OxiApp {
             egui::pos2(chat_rect.left(), composer_top),
             egui::vec2(chat_rect.width(), composer_h),
         );
+        let chat_column_max = crate::theme::chat_column_max_width(ui.ctx());
+        let quote_width = self.quote_gutter_width(chat_rect.width());
+        let (transcript_center_w, quote_left) =
+            transcript_quote_layout(column_center_w, chat_column_max, quote_width);
+        let quote_left = chat_rect.left() + quote_left;
+        let quote_bounds = egui::Rect::from_min_max(
+            egui::pos2(quote_left, chat_rect.top()),
+            egui::pos2(quote_left + quote_width, composer_top - COMPOSER_GAP),
+        );
+        self.quote_popup(ui, quote_bounds);
         // The composer (including its scrollable tray and prompt input) floats over the bottom of
         // the chat ScrollArea in the same layer. Keep the transcript from stealing mouse-wheel
         // events while the pointer rests over the composer card so scrolling up inside Subagents,
         // Tasks, or a multi-line draft works in both directions.
-        let chat_column_max = crate::theme::chat_column_max_width(ui.ctx());
         let composer_w = chat_column_max.min(column_center_w);
         let composer_pad = ((column_center_w - composer_w) * 0.5).max(0.0);
         let composer_card_left = chat_rect.left()
@@ -592,7 +601,7 @@ impl OxiApp {
             |ui| {
                 self.render_conversation(
                     ui,
-                    column_center_w,
+                    transcript_center_w,
                     conversation_h,
                     composer_overlay_h,
                     !pointer_over_composer,
@@ -727,6 +736,17 @@ pub(super) fn paint_composer_scrim(ui: &mut Ui, rect: egui::Rect) {
         }
     }
     ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+/// Returns the transcript centering width and the quote's left edge in chat coordinates.
+fn transcript_quote_layout(available: f32, max_column: f32, quote_width: f32) -> (f32, f32) {
+    const GAP: f32 = 12.0;
+    let column = available.min(max_column);
+    let padding = (available - column) * 0.5;
+    let right_limit = (available - GAP - quote_width).max(1.0);
+    let column = column.min(right_limit);
+    let padding = padding.min(right_limit - column);
+    (column + 2.0 * padding, padding + column + GAP)
 }
 
 /// Compact command-palette icon button for the chat header, matching `icon_button_plain`.
@@ -1089,4 +1109,25 @@ fn switcher_action_row(ui: &mut Ui, icon: &str, label: &str, shortcut: &str) -> 
         );
     }
     resp
+}
+
+#[cfg(test)]
+mod quote_layout_tests {
+    use super::transcript_quote_layout;
+
+    #[test]
+    fn button_and_editor_follow_the_column_edge() {
+        for available in [480.0, 940.0, 1600.0] {
+            for width in [36.0, 264.0] {
+                let (center, left) = transcript_quote_layout(available, 760.0, width);
+                let column = center.min(760.0);
+                let right = (center - column) * 0.5 + column;
+                assert_eq!(left - right, 12.0);
+                assert!(left + width <= available);
+                if available == 1600.0 {
+                    assert_eq!(center, available);
+                }
+            }
+        }
+    }
 }

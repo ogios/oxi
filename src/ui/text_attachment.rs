@@ -47,7 +47,7 @@ fn apply(
         if target != scope {
             return Err("Return to the original chat to save this attachment.");
         }
-        let attachment = pending.iter_mut().find(|a| matches!(a, UserAttachment::Text { name, text } if name == &preview.name && text == &preview.original))
+        let attachment = pending.iter_mut().find(|a| matches!(a, UserAttachment::Text { name, text, .. } if name == &preview.name && text == &preview.original))
             .ok_or("This attachment was removed, changed or sent. Close this preview and reopen it.")?;
         if let UserAttachment::Text { text, .. } = attachment {
             *text = preview.text.clone();
@@ -65,6 +65,7 @@ fn apply(
             index += 1;
         };
         pending.push(UserAttachment::Text {
+            quote: None,
             name,
             text: preview.text.clone(),
         });
@@ -179,6 +180,7 @@ mod tests {
     fn save_updates_only_original_draft_and_preserves_full_text() {
         let scope = Id::new("chat-a");
         let mut pending = vec![UserAttachment::Text {
+            quote: None,
             name: "pasted-1.txt".into(),
             text: "original".into(),
         }];
@@ -200,6 +202,7 @@ mod tests {
     #[test]
     fn sent_attachment_edits_create_a_separate_draft_copy() {
         let mut pending = vec![UserAttachment::Text {
+            quote: None,
             name: "pasted-1.txt".into(),
             text: "keep".into(),
         }];
@@ -213,14 +216,14 @@ mod tests {
         apply(&preview, Id::new("chat"), &mut pending).unwrap();
         assert!(matches!(&pending[0], UserAttachment::Text { text, .. } if text == "keep"));
         assert!(
-            matches!(&pending[1], UserAttachment::Text { name, text } if name == "pasted-2.txt" && text == "edited")
+            matches!(&pending[1], UserAttachment::Text { name, text, .. } if name == "pasted-2.txt" && text == "edited")
         );
     }
     #[test]
     #[ignore = "UI review artifact; run with --ignored"]
     fn render_editable_attachment_review() {
         let scope = Id::new("review");
-        let mut pending = vec![UserAttachment::Text { name: "pasted-1.txt".into(), text: "Editable pasted text\n\nYou can change this content before sending.\nUnicode is preserved: început, selecție.\n".repeat(20) }];
+        let mut pending = vec![UserAttachment::Text { quote: None, name: "pasted-1.txt".into(), text: "Editable pasted text\n\nYou can change this content before sending.\nUnicode is preserved: început, selecție.\n".repeat(20) }];
         let mut initialized = false;
         let mut harness = egui_kittest::Harness::builder()
             .with_size(egui::vec2(800.0, 600.0))
@@ -228,7 +231,7 @@ mod tests {
             .build_ui(move |ui| {
                 crate::theme::apply_theme(ui.ctx(), "dark");
                 if !initialized {
-                    let UserAttachment::Text { name, text } = &pending[0] else {
+                    let UserAttachment::Text { name, text, .. } = &pending[0] else {
                         unreachable!()
                     };
                     open_draft(ui.ctx(), name, text, scope);
