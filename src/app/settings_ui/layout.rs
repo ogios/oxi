@@ -108,6 +108,7 @@ impl OxiApp {
             SettingsTab::Appearance => {
                 cur.theme_id != orig.theme_id
                     || cur.ui_density != orig.ui_density
+                    || cur.ui_zoom_factor != orig.ui_zoom_factor
                     || cur.tool_detail != orig.tool_detail
                     || cur.ui_font != orig.ui_font
                     || cur.mono_font != orig.mono_font
@@ -377,7 +378,7 @@ impl OxiApp {
             mono: self.conv.settings.mono_font.clone(),
         });
         crate::theme::apply_theme(ctx, &self.conv.settings.theme_id);
-        ctx.set_zoom_factor(self.conv.settings.ui_density.zoom_factor());
+        ctx.set_zoom_factor(self.conv.settings.effective_zoom_factor());
         // Keep Local HF UI fields in sync with restored settings.
         self.conv.local_models.runtime_port = self.conv.settings.local_hf.runtime_port;
         self.conv.local_models.context_size = self.conv.settings.local_hf.context_size;

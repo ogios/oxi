@@ -156,6 +156,9 @@ pub struct AppSettings {
     /// Overall text/UI density (zoom). Defaults to [`UiDensity::Normal`].
     #[serde(default)]
     pub ui_density: UiDensity,
+    /// Custom window zoom factor set via Cmd/Ctrl + `=` / `-`. Falls back to `ui_density` when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_zoom_factor: Option<f32>,
     /// How much tool output the transcript shows without a click.
     #[serde(default)]
     pub tool_detail: ToolDetail,
@@ -419,6 +422,7 @@ impl Default for AppSettings {
             chat_column_max_width: default_chat_column_max_width(),
             theme_id: default_theme_id(),
             ui_density: UiDensity::Normal,
+            ui_zoom_factor: None,
             tool_detail: ToolDetail::Balanced,
             ui_font: default_ui_font(),
             mono_font: default_mono_font(),
@@ -453,6 +457,42 @@ impl Default for AppSettings {
             image_gen: super::ImageGenSettings::default(),
             unreadable: Default::default(),
         }
+    }
+}
+
+pub const UI_ZOOM_MIN: f32 = 0.2;
+pub const UI_ZOOM_MAX: f32 = 5.0;
+pub const UI_ZOOM_STEP: f32 = 0.1;
+
+impl AppSettings {
+    /// Active window zoom factor: custom zoom when set, otherwise `ui_density`.
+    pub fn effective_zoom_factor(&self) -> f32 {
+        self.ui_zoom_factor
+            .filter(|z| z.is_finite())
+            .map(|z| z.clamp(UI_ZOOM_MIN, UI_ZOOM_MAX))
+            .unwrap_or_else(|| self.ui_density.zoom_factor())
+    }
+
+    /// Steps window zoom by `delta` (snapped to 10% increments) and stores it in `ui_zoom_factor`.
+    pub fn step_zoom_factor(&mut self, delta: f32) -> f32 {
+        let next = ((self.effective_zoom_factor() + delta)
+            .clamp(UI_ZOOM_MIN, UI_ZOOM_MAX)
+            * 10.0)
+            .round()
+            / 10.0;
+        self.ui_zoom_factor = if (next - self.ui_density.zoom_factor()).abs() < 0.001 {
+            None
+        } else {
+            Some(next)
+        };
+        next
+    }
+
+    /// Resets window zoom back to 100% (`UiDensity::Normal`).
+    pub fn reset_zoom_factor(&mut self) -> f32 {
+        self.ui_density = UiDensity::Normal;
+        self.ui_zoom_factor = None;
+        1.0
     }
 }
 

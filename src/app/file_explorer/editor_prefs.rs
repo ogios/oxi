@@ -52,13 +52,18 @@ impl OxiApp {
             || (self.conv.diff_view.open && self.conv.git.diff.is_some());
         let editor_shown = !self.conv.settings_page.open && code_shown;
         if !editor_shown {
-            if reset {
-                ctx.set_zoom_factor(self.conv.settings.ui_density.zoom_factor());
-            } else if bigger {
-                egui::gui_zoom::zoom_in(ctx);
+            let next = if reset {
+                self.conv.settings.reset_zoom_factor()
             } else {
-                egui::gui_zoom::zoom_out(ctx);
-            }
+                let delta = if bigger {
+                    crate::settings::UI_ZOOM_STEP
+                } else {
+                    -crate::settings::UI_ZOOM_STEP
+                };
+                self.conv.settings.step_zoom_factor(delta)
+            };
+            ctx.set_zoom_factor(next);
+            self.persist_editor_prefs();
             return;
         }
         let size = self.conv.settings.editor.font_size;

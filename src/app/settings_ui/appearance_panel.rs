@@ -127,27 +127,170 @@ impl OxiApp {
                 }
             }
 
-            let current_density = self.conv.settings.ui_density;
-            let density_labels: Vec<&str> = crate::settings::UiDensity::ALL
-                .iter()
-                .map(|d| d.label())
-                .collect();
-            let density_idx = crate::settings::UiDensity::ALL
-                .iter()
-                .position(|d| *d == current_density)
-                .unwrap_or(0);
-            if let Some(i) = setting_segmented(
-                ui,
-                "appearance_density",
-                "Text size",
-                Some("Scales the whole window."),
-                &density_labels,
-                density_idx,
-            ) && let Some(density) = crate::settings::UiDensity::ALL.get(i)
-            {
-                self.conv.settings.ui_density = *density;
-                ui.ctx().set_zoom_factor(density.zoom_factor());
-            }
+            let mod_key = if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl+"
+            };
+            let zoom_help = format!(
+                "Scales the whole window. {mod_key}= and {mod_key}- adjust it; {mod_key}0 resets."
+            );
+            let zoom = self.conv.settings.effective_zoom_factor();
+            setting_row(ui, "Text size", Some(&zoom_help), |ui| {
+                const BTN_W: f32 = 28.0;
+                const VAL_W: f32 = 54.0;
+                const PAD: f32 = 2.0;
+                const H: f32 = CONTROL_HEIGHT;
+                let total_w = BTN_W * 2.0 + VAL_W + PAD * 2.0;
+                let (track_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(total_w, H), egui::Sense::hover());
+                ui.painter().rect(
+                    track_rect,
+                    egui::CornerRadius::same(RADIUS_BUTTON),
+                    c_bg_main(),
+                    egui::Stroke::new(1.0, crate::ui::chrome::card_divider_color()),
+                    egui::StrokeKind::Inside,
+                );
+                let inner_h = H - PAD * 2.0;
+                let inner_radius = egui::CornerRadius::same(RADIUS_BUTTON.saturating_sub(2));
+                let minus_rect = egui::Rect::from_min_size(
+                    egui::pos2(track_rect.left() + PAD, track_rect.top() + PAD),
+                    egui::vec2(BTN_W, inner_h),
+                );
+                let val_rect = egui::Rect::from_min_size(
+                    egui::pos2(minus_rect.right(), track_rect.top() + PAD),
+                    egui::vec2(VAL_W, inner_h),
+                );
+                let plus_rect = egui::Rect::from_min_size(
+                    egui::pos2(val_rect.right(), track_rect.top() + PAD),
+                    egui::vec2(BTN_W, inner_h),
+                );
+
+                let can_minus = zoom > crate::settings::UI_ZOOM_MIN + 0.001;
+                let can_plus = zoom < crate::settings::UI_ZOOM_MAX - 0.001;
+                let can_reset = (zoom - 1.0).abs() > 0.001;
+
+                let base_id = ui.id().with("appearance_zoom_stepper");
+                let minus_resp = ui.interact(
+                    minus_rect,
+                    base_id.with("minus"),
+                    if can_minus {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                minus_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        can_minus,
+                        "Decrease text size",
+                    )
+                });
+                if can_minus && (minus_resp.hovered() || minus_resp.has_focus()) {
+                    ui.painter()
+                        .rect_filled(minus_rect, inner_radius, c_row_hover());
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                ui.painter().text(
+                    minus_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "−",
+                    egui::FontId::new(FS_SMALL, strong_font()),
+                    if can_minus {
+                        c_text_strong()
+                    } else {
+                        c_text_faint()
+                    },
+                );
+                crate::ui::chrome::keyboard_focus_ring(ui, &minus_resp, inner_radius);
+
+                let val_resp = ui.interact(
+                    val_rect,
+                    base_id.with("value"),
+                    if can_reset {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                let pct = format!("{}%", (zoom * 100.0).round() as u32);
+                val_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        can_reset,
+                        format!("Reset text size ({pct})"),
+                    )
+                });
+                if can_reset && (val_resp.hovered() || val_resp.has_focus()) {
+                    ui.painter()
+                        .rect_filled(val_rect, inner_radius, c_row_hover());
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                ui.painter().text(
+                    val_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &pct,
+                    egui::FontId::new(FS_TINY, strong_font()),
+                    c_text_strong(),
+                );
+                crate::ui::chrome::keyboard_focus_ring(ui, &val_resp, inner_radius);
+
+                let plus_resp = ui.interact(
+                    plus_rect,
+                    base_id.with("plus"),
+                    if can_plus {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                plus_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        can_plus,
+                        "Increase text size",
+                    )
+                });
+                if can_plus && (plus_resp.hovered() || plus_resp.has_focus()) {
+                    ui.painter()
+                        .rect_filled(plus_rect, inner_radius, c_row_hover());
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                ui.painter().text(
+                    plus_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "+",
+                    egui::FontId::new(FS_SMALL, strong_font()),
+                    if can_plus {
+                        c_text_strong()
+                    } else {
+                        c_text_faint()
+                    },
+                );
+                crate::ui::chrome::keyboard_focus_ring(ui, &plus_resp, inner_radius);
+
+                if can_reset {
+                    val_resp.clone().on_hover_text("Click to reset to 100%");
+                }
+
+                if can_minus && minus_resp.clicked() {
+                    let next = self
+                        .conv
+                        .settings
+                        .step_zoom_factor(-crate::settings::UI_ZOOM_STEP);
+                    ui.ctx().set_zoom_factor(next);
+                } else if can_plus && plus_resp.clicked() {
+                    let next = self
+                        .conv
+                        .settings
+                        .step_zoom_factor(crate::settings::UI_ZOOM_STEP);
+                    ui.ctx().set_zoom_factor(next);
+                } else if can_reset && val_resp.clicked() {
+                    let next = self.conv.settings.reset_zoom_factor();
+                    ui.ctx().set_zoom_factor(next);
+                }
+            });
         });
 
         settings_section(ui, "Chat", None, |ui| {

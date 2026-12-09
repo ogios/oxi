@@ -909,3 +909,21 @@ fn image_gen_round_trips_without_its_api_key() {
     assert_eq!(back.image_gen.base_url, s.image_gen.base_url);
     assert!(back.image_gen.api_key.is_empty());
 }
+
+#[test]
+fn ui_zoom_factor_persists_steps_and_resets() {
+    let mut s = AppSettings::default();
+    assert_eq!(s.effective_zoom_factor(), 1.0);
+    assert_eq!(s.step_zoom_factor(UI_ZOOM_STEP), 1.1);
+    assert_eq!(s.ui_zoom_factor, Some(1.1));
+    assert_eq!(s.step_zoom_factor(UI_ZOOM_STEP), 1.2);
+    assert_eq!(s.effective_zoom_factor(), 1.2);
+    let json = s.to_json_string().unwrap();
+    let (mut back, error) = AppSettings::from_current_value(serde_json::from_str(&json).unwrap());
+    assert!(error.is_none());
+    assert_eq!(back.ui_zoom_factor, Some(1.2));
+    assert_eq!(back.effective_zoom_factor(), 1.2);
+    assert_eq!(back.reset_zoom_factor(), 1.0);
+    assert_eq!(back.ui_zoom_factor, None);
+    assert_eq!(back.effective_zoom_factor(), 1.0);
+}

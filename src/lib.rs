@@ -130,7 +130,7 @@ pub fn run() -> eframe::Result<()> {
             theme::load_system_cjk_fonts(&cc.egui_ctx);
             // Apply the persisted text/UI density (zoom).
             cc.egui_ctx
-                .set_zoom_factor(app.conv.settings.ui_density.zoom_factor());
+                .set_zoom_factor(app.conv.settings.effective_zoom_factor());
             egui_extras::install_image_loaders(&cc.egui_ctx);
             Ok(Box::new(app) as Box<dyn eframe::App>)
         }),
