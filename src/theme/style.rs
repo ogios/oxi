@@ -981,11 +981,9 @@ pub fn setup_style(ctx: &egui::Context) {
     style.spacing.scroll.floating = true;
     style.spacing.scroll.dormant_background_opacity = 0.0;
     style.spacing.scroll.dormant_handle_opacity = 0.0;
-    // Responsiveness over flourish, like a native editor: keeping the caret in view (arrow keys,
-    // Enter on the last visible line, find) scrolls at once instead of easing over 100-300 ms,
-    // and expand/collapse and fades take ~one frame instead of 200 ms.
+    // Caret tracking is immediate. Popups, windows and hover feedback use a short transition.
     style.scroll_animation = egui::style::ScrollAnimation::none();
-    style.animation_time = 0.06;
+    style.animation_time = 0.16;
     ctx.all_styles_mut(|s| *s = style.clone());
 }
 

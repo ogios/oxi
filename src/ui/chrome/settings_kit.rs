@@ -304,6 +304,7 @@ pub fn segmented_control(
             )
         });
 
+        let t = crate::ui::hover_progress(&resp, hovered);
         let seg_radius = CornerRadius::same(RADIUS_BUTTON.saturating_sub(2));
         if is_accented {
             let accent = c_accent();
@@ -324,9 +325,9 @@ pub fn segmented_control(
                 Stroke::new(1.0, c_border()),
                 egui::StrokeKind::Inside,
             );
-        } else if hovered {
+        } else if t > 0.0 {
             ui.painter()
-                .rect_filled(seg_rect, seg_radius, c_row_hover());
+                .rect_filled(seg_rect, seg_radius, c_row_hover().gamma_multiply(t));
         }
         keyboard_focus_ring(ui, &resp, seg_radius);
 
@@ -334,10 +335,8 @@ pub fn segmented_control(
             c_accent()
         } else if is_selected {
             c_text_strong()
-        } else if hovered {
-            c_text()
         } else {
-            c_text_muted()
+            c_text_muted().lerp_to_gamma(c_text(), t)
         };
         let font = if is_selected {
             FontId::new(FS_TINY, strong_font())

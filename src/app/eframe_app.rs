@@ -240,6 +240,7 @@ impl eframe::App for OxiApp {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(c_bg_main()))
             .show(ui, |ui| {
+                crate::ui::fade_view(ui, "central_view", self.conv.settings_page.open);
                 if self.conv.settings_page.open {
                     self.render_settings_page(ui);
                 } else {

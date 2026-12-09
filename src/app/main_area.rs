@@ -76,6 +76,7 @@ impl OxiApp {
                     .show(&mut sidebar_ui, |ui| {
                         ui.set_min_width(ui.max_rect().width());
                         ui.set_min_height(ui.max_rect().height());
+                        crate::ui::fade_view(ui, "sidebar_view", self.conv.sidebar.mode as u8);
                         match self.conv.sidebar.mode {
                             super::state::SidebarMode::Explorer => self.render_file_explorer(ui),
                             super::state::SidebarMode::Search => self.render_project_search(ui),
@@ -120,6 +121,16 @@ impl OxiApp {
                     || (self.conv.diff_view.open && self.conv.git.diff.is_some());
                 let show_split_chat_editor =
                     editor_open && self.conv.editor.split_with_chat && chat_w >= 640.0;
+                crate::ui::fade_view(
+                    ui,
+                    "workspace_view",
+                    (
+                        self.active_session_key(),
+                        self.conv.editor.active_document().map(|doc| &doc.path),
+                        self.conv.diff_view.open,
+                        show_split_chat_editor,
+                    ),
+                );
                 self.conv.editor.split_rendered = show_split_chat_editor;
                 if show_split_chat_editor {
                     let ratio = if self.conv.editor.split_ratio > 0.0 {

@@ -330,11 +330,16 @@ pub fn overflow_menu(
         open = !open;
     }
     let radius = CornerRadius::same(RADIUS_BUTTON);
-    if open || resp.hovered() || resp.has_focus() {
+    let t = crate::ui::hover_progress(&resp, resp.hovered() || resp.has_focus());
+    if open || t > 0.0 {
         ui.painter().rect_filled(
             rect,
             radius,
-            if open { c_row_active() } else { c_row_hover() },
+            if open {
+                c_row_active()
+            } else {
+                c_row_hover().gamma_multiply(t)
+            },
         );
     }
     ui.painter().text(
@@ -342,10 +347,10 @@ pub fn overflow_menu(
         egui::Align2::CENTER_CENTER,
         "···",
         egui::FontId::proportional(FS_SMALL),
-        if open || resp.hovered() {
+        if open {
             c_text_strong()
         } else {
-            c_text_muted()
+            c_text_muted().lerp_to_gamma(c_text_strong(), t)
         },
     );
     crate::ui::chrome::keyboard_focus_ring(ui, &resp, radius);
@@ -771,11 +776,16 @@ fn quiet_button_with_icon(
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        if open || resp.hovered() || resp.has_focus() {
+        let t = crate::ui::hover_progress(&resp, resp.hovered() || resp.has_focus());
+        if open || t > 0.0 {
             painter.rect_filled(
                 rect,
                 CornerRadius::same(RADIUS_BUTTON),
-                if open { c_row_active() } else { c_row_hover() },
+                if open {
+                    c_row_active()
+                } else {
+                    c_row_hover().gamma_multiply(t)
+                },
             );
         }
         painter.text(
@@ -783,10 +793,10 @@ fn quiet_button_with_icon(
             egui::Align2::CENTER_CENTER,
             icon,
             egui::FontId::new(FS_SMALL + 1.0, icon_font()),
-            if open || resp.hovered() {
+            if open {
                 color
             } else {
-                c_text_muted()
+                c_text_muted().lerp_to_gamma(color, t)
             },
         );
         let text_pos = egui::pos2(
@@ -799,10 +809,10 @@ fn quiet_button_with_icon(
             egui::Align2::CENTER_CENTER,
             if open { ICON_ANGLE_UP } else { ICON_ANGLE_DOWN },
             egui::FontId::new(9.0, icon_font()),
-            if resp.hovered() || open {
+            if open {
                 color
             } else {
-                c_text_faint()
+                c_text_faint().lerp_to_gamma(color, t)
             },
         );
     }
@@ -838,11 +848,16 @@ fn quiet_button(ui: &mut Ui, id: Id, text: &str, max_w: f32, open: bool) -> Resp
     });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        if open || resp.hovered() || resp.has_focus() {
+        let t = crate::ui::hover_progress(&resp, resp.hovered() || resp.has_focus());
+        if open || t > 0.0 {
             painter.rect_filled(
                 rect,
                 CornerRadius::same(RADIUS_BUTTON),
-                if open { c_row_active() } else { c_row_hover() },
+                if open {
+                    c_row_active()
+                } else {
+                    c_row_hover().gamma_multiply(t)
+                },
             );
         }
         let text_pos = egui::pos2(rect.left() + pad.x, rect.center().y - galley.size().y * 0.5);
@@ -852,10 +867,10 @@ fn quiet_button(ui: &mut Ui, id: Id, text: &str, max_w: f32, open: bool) -> Resp
             egui::Align2::CENTER_CENTER,
             if open { ICON_ANGLE_UP } else { ICON_ANGLE_DOWN },
             egui::FontId::new(9.0, icon_font()),
-            if resp.hovered() || open {
+            if open {
                 color
             } else {
-                c_text_faint()
+                c_text_faint().lerp_to_gamma(color, t)
             },
         );
     }
@@ -886,10 +901,11 @@ fn framed_button(ui: &mut Ui, id: Id, text: &str, width: f32, open: bool) -> Res
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let border = if open {
             c_composer_focus_border()
-        } else if resp.hovered() || resp.has_focus() {
-            c_border()
         } else {
-            c_border_subtle()
+            c_border_subtle().lerp_to_gamma(
+                c_border(),
+                crate::ui::hover_progress(&resp, resp.hovered() || resp.has_focus()),
+            )
         };
         painter.rect(
             rect,

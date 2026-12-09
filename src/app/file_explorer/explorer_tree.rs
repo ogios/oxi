@@ -659,7 +659,7 @@ impl OxiApp {
             ui.id().with(("explorer_root", root)),
             egui::Sense::click(),
         );
-        paint_explorer_row(ui, rect, response.hovered(), false);
+        paint_explorer_row(ui, rect, &response, false);
         paint_explorer_entry(
             ui,
             rect,
@@ -816,7 +816,7 @@ impl OxiApp {
                     let parent = entry.path.parent().unwrap_or(tree.root);
                     path.strip_prefix(parent).unwrap_or(path).to_string_lossy()
                 };
-                paint_explorer_row(ui, rect, response.hovered(), false);
+                paint_explorer_row(ui, rect, &response, false);
                 paint_explorer_entry(
                     ui,
                     rect,
@@ -875,7 +875,7 @@ impl OxiApp {
             .is_some_and(|document| document.path == *path);
         if ui.is_rect_visible(rect) {
             let (icon, color) = file_icon(path);
-            paint_explorer_row(ui, rect, response.hovered(), selected);
+            paint_explorer_row(ui, rect, &response, selected);
             let color = if selected {
                 crate::theme::blend_color(color, c_text_strong(), 0.28)
             } else {
@@ -1082,13 +1082,12 @@ fn explorer_folder_icons(expanded: bool) -> (&'static str, &'static str) {
     }
 }
 
-fn paint_explorer_row(ui: &Ui, rect: egui::Rect, hovered: bool, selected: bool) {
+fn paint_explorer_row(ui: &Ui, rect: egui::Rect, response: &egui::Response, selected: bool) {
+    let t = crate::ui::hover_progress(response, response.hovered());
     let fill = if selected {
         c_row_active()
-    } else if hovered {
-        c_row_hover()
     } else {
-        egui::Color32::TRANSPARENT
+        c_row_hover().gamma_multiply(t)
     };
     if fill != egui::Color32::TRANSPARENT {
         ui.painter()

@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontId, Response, RichText, Sens
 
 use super::{icon_label_job, keyboard_focus_ring, paint_icon_glyph};
 use crate::theme::*;
+use crate::ui::hover_progress;
 
 fn icon_accessible_label(icon: &str) -> &str {
     match icon {
@@ -99,12 +100,9 @@ pub fn icon_button_core_with_hover(
     });
     let hovered =
         ui.is_enabled() && show_hover_visuals && (response.hovered() || response.has_focus());
-    let fill = if hovered { look.hover_fill } else { look.fill };
-    let stroke = if hovered {
-        look.hover_stroke
-    } else {
-        look.stroke
-    };
+    let t = hover_progress(&response, hovered);
+    let fill = look.fill.lerp_to_gamma(look.hover_fill, t);
+    let stroke = look.stroke.lerp_to_gamma(look.hover_stroke, t);
     if fill != Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, look.rounding, fill);
     }
@@ -121,10 +119,10 @@ pub fn icon_button_core_with_hover(
         rect.center(),
         icon,
         glyph_size,
-        if active || hovered {
+        if active {
             c_accent()
         } else {
-            look.glyph
+            look.glyph.lerp_to_gamma(c_accent(), t)
         },
     );
     keyboard_focus_ring(ui, &response, look.rounding);
@@ -219,17 +217,19 @@ pub fn split_pane_button(ui: &mut Ui, label: &str, active: bool, fill_left: bool
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), active, label)
     });
     let hovered = ui.is_enabled() && (resp.hovered() || resp.has_focus());
+    let t = hover_progress(&resp, hovered);
     let radius = CornerRadius::same(RADIUS_CHIP);
     if active {
         ui.painter().rect_filled(rect, radius, c_row_active());
-    } else if hovered {
-        ui.painter().rect_filled(rect, radius, c_row_hover());
+    } else if t > 0.0 {
+        ui.painter()
+            .rect_filled(rect, radius, c_row_hover().gamma_multiply(t));
     }
     let icon = rect.shrink2(egui::vec2(6.5, 7.5));
-    let color = if active || hovered {
+    let color = if active {
         c_accent()
     } else {
-        c_sidebar_section()
+        c_sidebar_section().lerp_to_gamma(c_accent(), t)
     };
     ui.painter()
         .rect_stroke(icon, 2, Stroke::new(1.15, color), egui::StrokeKind::Inside);
@@ -269,15 +269,16 @@ pub fn paint_status_bar_hover(
     let pill = rect.expand2(egui::vec2(5.0, 1.0));
     let radius = CornerRadius::same(RADIUS_ROW);
     let hovered = ui.is_enabled() && (response.hovered() || response.has_focus());
+    let t = hover_progress(response, hovered);
     if active {
         ui.painter().set(
             bg_slot,
             egui::Shape::rect_filled(pill, radius, c_row_active()),
         );
-    } else if hovered {
+    } else if t > 0.0 {
         ui.painter().set(
             bg_slot,
-            egui::Shape::rect_filled(pill, radius, c_row_hover()),
+            egui::Shape::rect_filled(pill, radius, c_row_hover().gamma_multiply(t)),
         );
     }
     keyboard_focus_ring(ui, response, radius);
@@ -320,11 +321,12 @@ fn icon_button_inline_opts(
     });
     let hovered = ui.is_enabled() && (resp.hovered() || resp.has_focus());
     let radius = CornerRadius::same(RADIUS_ROW);
-    if hovered {
+    let t = hover_progress(&resp, hovered);
+    if t > 0.0 {
         ui.painter().rect_filled(
             rect,
             radius,
-            if danger { c_error_bg() } else { c_row_active() },
+            (if danger { c_error_bg() } else { c_row_active() }).gamma_multiply(t),
         );
     }
     keyboard_focus_ring(ui, &resp, radius);
@@ -333,11 +335,7 @@ fn icon_button_inline_opts(
         rect.center(),
         icon,
         glyph_size,
-        if hovered {
-            if danger { c_danger() } else { c_accent() }
-        } else {
-            color
-        },
+        color.lerp_to_gamma(if danger { c_danger() } else { c_accent() }, t),
     );
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -361,12 +359,16 @@ pub fn disclosure_row(ui: &mut Ui, id: egui::Id, title: &str, default_open: bool
     });
     let hovered = ui.is_enabled() && (response.hovered() || response.has_focus());
     let radius = CornerRadius::same(RADIUS_ROW);
+    let t = hover_progress(&response, hovered);
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        ui.painter().rect_filled(rect, radius, c_row_hover());
+    }
+    if t > 0.0 {
+        ui.painter()
+            .rect_filled(rect, radius, c_row_hover().gamma_multiply(t));
     }
     keyboard_focus_ring(ui, &response, radius);
-    let ink = if hovered { c_text() } else { c_text_muted() };
+    let ink = c_text_muted().lerp_to_gamma(c_text(), t);
     ui.painter().text(
         egui::pos2(rect.left() + 8.0, rect.center().y),
         egui::Align2::CENTER_CENTER,
@@ -416,19 +418,18 @@ pub fn pill_tab(ui: &mut Ui, label: &str, selected: bool) -> bool {
         )
     });
     let hovered = response.hovered() || response.has_focus();
+    let t = hover_progress(&response, hovered);
     let (fill, stroke, text_color) = if selected {
         (
             c_pill_selected_bg(),
             Stroke::new(1.0, c_pill_selected_border()),
             c_text_strong(),
         )
-    } else if hovered {
-        (c_row_hover(), Stroke::new(1.0, c_border_subtle()), c_text())
     } else {
         (
-            Color32::TRANSPARENT,
+            c_row_hover().gamma_multiply(t),
             Stroke::new(1.0, c_border_subtle()),
-            c_text_muted(),
+            c_text_muted().lerp_to_gamma(c_text(), t),
         )
     };
     let r = CornerRadius::same(255);
@@ -503,13 +504,11 @@ pub fn underline_tabs(ui: &mut Ui, tabs: &[(&str, usize, bool)]) -> Option<usize
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, tabs[i].0)
         });
-        let hovered = response.hovered();
+        let t = hover_progress(&response, response.hovered() || response.has_focus());
         let ink = if selected {
             c_text_strong()
-        } else if hovered {
-            c_text()
         } else {
-            c_text_muted()
+            c_text_muted().lerp_to_gamma(c_text(), t)
         };
         let content_w = w - pad_x * 2.0;
         let mut tx = rect.center().x - content_w / 2.0;
@@ -529,12 +528,16 @@ pub fn underline_tabs(ui: &mut Ui, tabs: &[(&str, usize, bool)]) -> Option<usize
                 count_ink,
             );
         }
-        if selected || hovered {
+        if selected || t > 0.0 {
             let line = egui::Rect::from_min_max(
                 egui::pos2(rect.left() + 2.0, rect.bottom() - 2.0),
                 egui::pos2(rect.right() - 2.0, rect.bottom()),
             );
-            let color = if selected { c_accent() } else { c_border() };
+            let color = if selected {
+                c_accent()
+            } else {
+                c_border().gamma_multiply(t)
+            };
             painter.rect_filled(line, CornerRadius::ZERO, color);
         }
         keyboard_focus_ring(ui, &response, CornerRadius::same(RADIUS_ROW));
@@ -633,12 +636,9 @@ fn icon_text_button_core(
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled() && enabled, label)
     });
     let hovered = enabled && ui.is_enabled() && (response.hovered() || response.has_focus());
-    let fill = if hovered { look.hover_fill } else { look.fill };
-    let stroke = if hovered {
-        look.hover_stroke
-    } else {
-        look.stroke
-    };
+    let t = hover_progress(&response, hovered);
+    let fill = look.fill.lerp_to_gamma(look.hover_fill, t);
+    let stroke = look.stroke.lerp_to_gamma(look.hover_stroke, t);
     if fill != Color32::TRANSPARENT {
         ui.painter().rect_filled(rect, look.rounding, fill);
     }
@@ -652,10 +652,8 @@ fn icon_text_button_core(
     }
     let (glyph_ink, label_ink) = if !enabled {
         (c_text_faint(), c_text_faint())
-    } else if hovered {
-        (hover_glyph, label_color)
     } else {
-        (look.glyph, label_color)
+        (look.glyph.lerp_to_gamma(hover_glyph, t), label_color)
     };
     let mut x = rect.left() + pad_x;
     if !icon.is_empty() {

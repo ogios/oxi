@@ -906,6 +906,7 @@ fn editor_tab(
     }
     // The close target overlaps the tab; test the whole tab so both share one hover state.
     let hovered = ui.rect_contains_pointer(rect);
+    let t = crate::ui::hover_progress(&response, hovered);
     let body = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + TOP_INSET), rect.max);
     let top_rounded = egui::CornerRadius {
         nw: RADIUS_ROW,
@@ -918,19 +919,20 @@ fn editor_tab(
         let mut fill = body;
         fill.max.y += 3.0;
         ui.painter().rect_filled(fill, top_rounded, c_bg_main());
-    } else if hovered {
+    } else if t > 0.0 {
         // Well short of the active tab's color, and inset from the neighbours, so a hovered tab
         // next to the active one never reads as one merged shape.
         let fill = c_bg_elevated_2().lerp_to_gamma(c_bg_main(), 0.3);
-        ui.painter()
-            .rect_filled(body.shrink2(egui::vec2(2.0, 0.0)), top_rounded, fill);
+        ui.painter().rect_filled(
+            body.shrink2(egui::vec2(2.0, 0.0)),
+            top_rounded,
+            fill.gamma_multiply(t),
+        );
     }
     let text_color = if active {
         c_text_strong()
-    } else if hovered {
-        c_text()
     } else {
-        c_text_muted()
+        c_text_muted().lerp_to_gamma(c_text(), t)
     };
     ui.painter().galley(
         egui::pos2(

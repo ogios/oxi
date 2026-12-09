@@ -449,6 +449,11 @@ impl OxiApp {
                             == SettingsTab::Providers
                             && self.conv.settings_page.provider_detail_open)
                             .then_some(self.conv.settings_page.provider_tab);
+                        crate::ui::fade_view(
+                            ui,
+                            "settings_content",
+                            (self.conv.settings_page.tab, provider_scroll_key),
+                        );
                         ScrollArea::vertical()
                             .id_salt((
                                 "settings_page_scroll",

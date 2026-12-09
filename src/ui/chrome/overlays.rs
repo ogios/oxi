@@ -290,12 +290,11 @@ pub fn settings_nav_row(
         )
     });
     let hovered = response.hovered() || response.has_focus();
+    let t = crate::ui::hover_progress(&response, hovered);
     let fill = if selected {
         c_row_active()
-    } else if hovered {
-        c_row_hover()
     } else {
-        Color32::TRANSPARENT
+        c_row_hover().gamma_multiply(t)
     };
     let radius = CornerRadius::same(RADIUS_ROW);
     ui.painter().rect_filled(rect, radius, fill);

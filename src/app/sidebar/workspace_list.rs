@@ -119,12 +119,17 @@ impl OxiApp {
         let row_hovered = ui.rect_contains_pointer(rect)
             || response.has_focus()
             || response.context_menu_opened();
-        if (row_hovered && !dragging_any) || dragging_this {
-            if !dragging_any {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(RADIUS_ROW), c_row_hover());
+        let t =
+            crate::ui::hover_progress(&response, (row_hovered && !dragging_any) || dragging_this);
+        if row_hovered && !dragging_any {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if t > 0.0 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(RADIUS_ROW),
+                c_row_hover().gamma_multiply(t),
+            );
         }
         if active_project {
             let bar = egui::Rect::from_min_size(
@@ -739,10 +744,8 @@ impl OxiApp {
                             )
                         } else if selected {
                             c_row_active()
-                        } else if hovered {
-                            c_row_hover()
                         } else {
-                            Color32::TRANSPARENT
+                            c_row_hover().gamma_multiply(crate::ui::hover_progress(&response, hovered))
                         };
                         let radius = CornerRadius::same(RADIUS_ROW);
                         ui.painter().rect_filled(rect, radius, fill);
