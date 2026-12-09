@@ -666,7 +666,7 @@ impl OxiApp {
             let session = &self.conv.workspaces[wi].sessions[si];
             let row_title = sidebar_session_title_display(&session.title);
             ui.horizontal(|ui| {
-                ui.add_space(7.0);
+                ui.add_space(18.0);
                 ui.vertical(|ui| {
                     let row_w = ui.available_width();
                     // Explicit id: rows scrolled out of view are skipped, and a
@@ -945,7 +945,7 @@ impl OxiApp {
             if searching && let Some(excerpt) = self.content_search_hit(wi, si, q) {
                 let response = ui
                     .horizontal(|ui| {
-                        ui.add_space(14.0);
+                        ui.add_space(26.0);
                         ui.add(
                             egui::Label::new(search_highlight_job(
                                 excerpt,
@@ -981,7 +981,7 @@ impl OxiApp {
         // says whether it is unfolded. Only an empty search explains itself, with a way out.
         if no_chats && searching {
             ui.horizontal(|ui| {
-                ui.add_space(10.0);
+                ui.add_space(22.0);
                 ui.label(
                     RichText::new("No chats found")
                         .size(FS_TINY)
@@ -1215,7 +1215,7 @@ impl OxiApp {
 /// A quiet link row under a list ("Show 4 more chats…"): small faint text that only
 /// brightens on hover, so it never reads as a section header.
 fn sidebar_quiet_link(ui: &mut Ui, label: &str) -> egui::Response {
-    const INDENT: f32 = 12.0;
+    const INDENT: f32 = 22.0;
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), Sense::click());
     response
