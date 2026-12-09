@@ -173,6 +173,7 @@ async fn load_with(
 async fn launch(req: &AcpImport) -> Result<(super::Conn, String), String> {
     let key = format!("mem:import:{}", rand::random::<u64>());
     let spec = LaunchSpec {
+        default_access: None,
         session_key: &key,
         command_line: &req.command_line,
         cwd: &req.cwd,

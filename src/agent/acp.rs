@@ -316,16 +316,19 @@ impl Agents {
                             c.env.clone(),
                             c.model.clone(),
                             c.effort.clone(),
+                            c.default_access.clone(),
                             c.mcp_servers.clone(),
                         ))
                     }
                     _ => None,
                 }
             };
-            let Some((command_line, cwd, env, model, effort, mcp_servers)) = saved else {
+            let Some((command_line, cwd, env, model, effort, default_access, mcp_servers)) = saved
+            else {
                 continue;
             };
             let spec = LaunchSpec {
+                default_access: default_access.as_ref(),
                 session_key: &key,
                 command_line: &command_line,
                 cwd: &cwd,
@@ -399,6 +402,7 @@ impl Agents {
 /// to stream events back and to ask the UI for approval, plus everything needed to (re)launch
 /// and address the agent subprocess.
 pub struct AcpPrompt {
+    pub default_access: Option<crate::settings::AccessChoice>,
     /// Stable key identifying the oxi session (usually its session-file path). One agent
     /// subprocess is kept alive per key.
     pub session_key: String,
@@ -460,6 +464,7 @@ const ACP_PLAN_MODE_PREFIX: &str = "[Plan mode] Do not modify files or run comma
 /// A request to launch (if needed) and initialize a session's agent without prompting, used to
 /// warm the subprocess and discover the available model list for the UI.
 pub struct AcpWarm {
+    pub default_access: Option<crate::settings::AccessChoice>,
     pub session_key: String,
     pub cwd: PathBuf,
     pub command_line: String,
@@ -473,6 +478,7 @@ pub struct AcpWarm {
 /// Everything a session's agent subprocess is launched and set up with. Borrowed field by field
 /// from the request, so the `!Sync` approval receiver is never held across an await.
 struct LaunchSpec<'a> {
+    default_access: Option<&'a crate::settings::AccessChoice>,
     session_key: &'a str,
     command_line: &'a str,
     cwd: &'a std::path::Path,
@@ -635,6 +641,7 @@ impl AcpManager {
                                 // Only Sync fields are borrowed across the await here; the
                                 // `!Sync` approval Receiver stays owned by `req`.
                                 let spec = LaunchSpec {
+                                    default_access: req.default_access.as_ref(),
                                     session_key: &req.session_key,
                                     command_line: &req.command_line,
                                     cwd: &req.cwd,
@@ -664,6 +671,7 @@ impl AcpManager {
                             let agents = agents.clone();
                             tokio::spawn(async move {
                                 let spec = LaunchSpec {
+                                    default_access: req.default_access.as_ref(),
                                     session_key: &req.session_key,
                                     command_line: &req.command_line,
                                     cwd: &req.cwd,
@@ -833,6 +841,7 @@ impl AcpManager {
 /// A live agent subprocess plus the shared plumbing to talk to it. Dropping this kills the
 /// child (via `kill_on_drop`) and ends the reader tasks.
 struct Conn {
+    default_access: Option<crate::settings::AccessChoice>,
     command_line: String,
     /// What was actually spawned for `command_line`: for a managed adapter, the path of the
     /// installed version, so a newer install can be told apart.
@@ -1477,10 +1486,12 @@ async fn spawn_conn(
     }
     // What the composer showed for this chat before: when its agent ran last, or what was
     // picked from the remembered options while it launched.
-    let previous = config_options::options(session_key, command_line).or_else(|| {
-        let picked = config_options::picked_before_launch(session_key, command_line);
-        (!picked.is_empty()).then(|| std::sync::Arc::new(picked))
-    });
+    let previous = config_options::launch_options(
+        session_key,
+        command_line,
+        spec.default_access,
+        &res["configOptions"],
+    );
     let available_models = parse_available_models(&res);
     let mut config_options = res.get("configOptions").cloned().unwrap_or(Value::Null);
     config_options = set_matching_config_option(
@@ -1502,20 +1513,15 @@ async fn spawn_conn(
         effort,
     )
     .await?;
-    let config_options = match previous {
-        Some(previous) => {
-            restore_options(
-                &stdin,
-                &next_id,
-                &pending,
-                &session_id,
-                config_options,
-                &previous,
-            )
-            .await
-        }
-        None => config_options,
-    };
+    let config_options = restore_options(
+        &stdin,
+        &next_id,
+        &pending,
+        &session_id,
+        config_options,
+        &previous,
+    )
+    .await;
     *modes.lock().unwrap_or_else(|e| e.into_inner()) = ModeState::new(
         config_options,
         res.get("modes").cloned().unwrap_or(Value::Null),
@@ -1546,6 +1552,7 @@ async fn spawn_conn(
     handles.held.arm();
     workflows::watch(&handles, cwd, command_line);
     Ok(Conn {
+        default_access: spec.default_access.cloned(),
         command_line: command_line.to_string(),
         launch_line,
         cwd: cwd.to_path_buf(),

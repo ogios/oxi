@@ -64,20 +64,6 @@ fn selector_popup_id(control: &ComposerSelector, options: &[AcpConfigOption]) ->
     }
 }
 
-/// The agent's permission option: its `mode` select (plan aside, which oxi's Plan toggle
-/// drives).
-fn is_permission_mode(option: &AcpConfigOption) -> bool {
-    let kind = if option.category.is_empty() {
-        option.id.as_str()
-    } else {
-        option.category.as_str()
-    };
-    matches!(
-        kind,
-        "mode" | "collaboration_mode" | "permission_mode" | "approval_mode"
-    ) && matches!(option.kind, AcpConfigKind::Select { .. })
-}
-
 /// The agent's fast-mode switch, shown as the thinking picker's "Speed" section.
 fn is_fast_switch(option: &AcpConfigOption) -> bool {
     matches!(option.kind, AcpConfigKind::Boolean(_))
@@ -88,7 +74,7 @@ fn is_fast_switch(option: &AcpConfigOption) -> bool {
 fn has_own_picker(option: &AcpConfigOption) -> bool {
     option.is_model()
         || option.is_thought_level()
-        || is_permission_mode(option)
+        || option.is_permission_mode()
         || is_fast_switch(option)
 }
 
@@ -210,7 +196,11 @@ impl OxiApp {
             .or_else(|| {
                 // Until the agent is up, what it offered last time, with the model and effort
                 // it will be launched with.
-                let mut options = config_options::before_launch(&session_key, &command_line)?;
+                let mut options = config_options::before_launch(
+                    &session_key,
+                    &command_line,
+                    cfg.default_access.as_ref(),
+                )?;
                 with_launch_choice(&mut options, AcpConfigOption::is_model, &cfg.model_id);
                 let effort = if cfg.effort.trim().is_empty() {
                     "default"
@@ -515,7 +505,11 @@ impl OxiApp {
                 Some(std::sync::Arc::new(active_options.to_vec()))
             } else {
                 let session_key = self.acp_session_key(self.active_session_key());
-                config_options::before_launch(&session_key, &config.effective_acp_command())
+                config_options::before_launch(
+                    &session_key,
+                    &config.effective_acp_command(),
+                    config.default_access.as_ref(),
+                )
             };
             if let Some(options) = options
                 && let Some(model) = options.iter().find(|o| o.is_model())
@@ -901,15 +895,15 @@ impl OxiApp {
         &self,
         options: &[AcpConfigOption],
     ) -> Option<(String, &'static str, Option<AcpConfigOption>)> {
-        if let Some(option) = options.iter().find(|o| is_permission_mode(o)) {
+        if let Some(option) = options.iter().find(|o| o.is_permission_mode()) {
             let AcpConfigKind::Select { current, values } = &option.kind else {
                 return None;
             };
             // In plan mode the agent's mode is "plan"; the level shown is the one it returns to.
-            let current = if current == "plan" {
+            let current = if config_options::is_plan(current) {
                 values
                     .iter()
-                    .find(|v| v.value != "plan")
+                    .find(|v| !config_options::is_plan(&v.value))
                     .map(|v| v.value.as_str())
                     .unwrap_or("default")
             } else {
@@ -971,7 +965,7 @@ impl OxiApp {
                             values: list,
                         } = &option.kind
                         {
-                            for v in list.iter().filter(|v| v.value != "plan") {
+                            for v in list.iter().filter(|v| !config_options::is_plan(&v.value)) {
                                 let (name, icon, description) =
                                     permission_look(&v.value, &v.name, &v.description);
                                 rows.push(
@@ -980,6 +974,27 @@ impl OxiApp {
                                         .detail(description),
                                 );
                                 values.push(v.value.clone());
+                            }
+                            if list
+                                .iter()
+                                .any(|v| v.value == *current && !config_options::is_plan(&v.value))
+                            {
+                                rows.push(
+                                    SelectOption::new(
+                                        "Set as provider default",
+                                        self.conv
+                                            .settings
+                                            .active_config()
+                                            .default_access
+                                            .as_ref()
+                                            .is_some_and(|saved| {
+                                                saved.id == option.id && saved.value == *current
+                                            }),
+                                    )
+                                    .detail(format!(
+                                        "Use {label} for new chats with this provider"
+                                    )),
+                                );
                             }
                         }
                     }
@@ -999,6 +1014,19 @@ impl OxiApp {
                 }
                 rows
             });
+        if picked == Some(values.len())
+            && let Some(option) = &option
+            && let AcpConfigKind::Select { current, .. } = &option.kind
+        {
+            let provider = self.conv.settings.active_provider;
+            self.conv.settings.provider_mut(provider).default_access =
+                Some(crate::settings::AccessChoice {
+                    id: option.id.clone(),
+                    value: current.clone(),
+                });
+            self.save_settings_quietly();
+            return;
+        }
         let Some(value) = picked.and_then(|i| values.get(i).cloned()) else {
             return;
         };
@@ -1127,6 +1155,24 @@ impl OxiApp {
 
         let session_key = self.acp_session_key(key);
         let command_line = self.conv.settings.active_config().effective_acp_command();
+        if option.is_permission_mode()
+            && let Some(mode) = value.as_str()
+        {
+            let choice = crate::settings::AccessChoice {
+                id: option.id.clone(),
+                value: mode.into(),
+            };
+            if let Err(error) =
+                config_options::remember_access(&session_key, &command_line, &choice)
+            {
+                self.run_state_mut(key).stream_error = Some(format!("Save access mode: {error}"));
+            }
+            if session_key.starts_with("mem:") {
+                self.run_state_mut(key)
+                    .pending_access
+                    .insert(command_line.clone(), choice);
+            }
+        }
         config_options::set_local(&session_key, &command_line, &option.id, &value);
         if self.is_remote_key(key) {
             // The agent runs on the server. The model and effort travel with each prompt.

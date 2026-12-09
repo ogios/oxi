@@ -797,23 +797,30 @@ async fn spawn_attempt(
         command_line: spec.command_line.to_owned(),
     };
 
-    let previous = config_options::options(spec.session_key, spec.command_line).or_else(|| {
-        let picked = config_options::picked_before_launch(spec.session_key, spec.command_line);
-        (!picked.is_empty()).then(|| Arc::new(picked))
-    });
+    let advertised = state.to_config_options();
+    let previous = config_options::launch_options(
+        spec.session_key,
+        spec.command_line,
+        spec.default_access,
+        &advertised,
+    );
     let prev_mode = state.mode.clone();
     let prev_fast = state.fast;
-    if let Some(prev) = previous.as_deref() {
-        state.restore_previous(prev);
-    }
+    state.restore_previous(&previous);
     if state.mode != prev_mode {
-        let _ = control_request(
+        if let Err(error) = control_request(
             &stdin,
             &next_id,
             &pending_ctrl,
             json!({ "subtype": "set_permission_mode", "mode": state.mode }),
         )
-        .await;
+        .await
+        {
+            return Err(format!(
+                "Could not set Claude permission mode {}: {error}",
+                state.mode
+            ));
+        }
     }
     if state.fast != prev_fast {
         let _ = control_request(
@@ -840,9 +847,8 @@ async fn spawn_attempt(
     held.arm();
 
     let needs_history = resume_id.is_none();
-    let opts_json = state.to_config_options();
     if needs_history {
-        config_options::remember_defaults(spec.command_line, &opts_json);
+        config_options::remember_defaults(spec.command_line, &advertised);
     }
     state.publish();
 

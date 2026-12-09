@@ -17,7 +17,7 @@ const PLAN: &str = "plan";
 
 /// `plan`, or a mode URL whose fragment is `plan` (Copilot CLI's
 /// `https://agentclientprotocol.com/protocol/session-modes#plan`).
-pub(super) fn is_plan(value: &str) -> bool {
+pub(crate) fn is_plan(value: &str) -> bool {
     value == PLAN || value.rsplit_once('#').is_some_and(|(_, mode)| mode == PLAN)
 }
 

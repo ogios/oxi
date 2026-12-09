@@ -578,6 +578,7 @@ async fn run_acp_turn(
 
     let evidence_policy = crate::evidence::Policy::from_history(evidence_mode, chat_for_history);
     let req = crate::agent::acp::AcpPrompt {
+        default_access: cfg.default_access.clone(),
         session_key: acp_session_key,
         cwd,
         command_line: cfg.effective_acp_command(),

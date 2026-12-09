@@ -216,6 +216,7 @@ fn acp_end_to_end_applies_model() {
     let (_appr_tx, appr_rx) = channel::<ApprovalDecision>();
     let cancel = Arc::new(AtomicBool::new(false));
     let req = AcpPrompt {
+        default_access: None,
         session_key: "test-e2e".to_string(),
         cwd: std::env::temp_dir(),
         command_line: "npx @agentclientprotocol/claude-agent-acp".to_string(),
@@ -882,6 +883,7 @@ fn acp_live_features() {
     let (ev_tx, ev_rx) = channel::<AgentEvent>();
     let (_appr_tx, appr_rx) = channel::<ApprovalDecision>();
     let req = AcpPrompt {
+        default_access: None,
         session_key: format!("live-{}", rand::random::<u32>()),
         cwd: cwd.clone(),
         command_line,
@@ -1008,6 +1010,7 @@ fn a_turn_the_agent_starts_itself_is_held_until_attached() {
     let (ev_tx, ev_rx) = channel::<AgentEvent>();
     let (_appr_tx, appr_rx) = channel::<ApprovalDecision>();
     let prompt = AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.clone(),
         command_line: format!(
@@ -1119,6 +1122,7 @@ for line in sys.stdin:
         );
         let env = vec![("GEMINI_API_KEY".into(), "test-key".into())];
         let spec = LaunchSpec {
+            default_access: None,
             session_key: &format!("agy-auth-{}", rand::random::<u64>()),
             command_line: &command,
             cwd: &dir,
@@ -1216,6 +1220,7 @@ for line in sys.stdin:
     let session_key = format!("agy-resume-{}", rand::random::<u64>());
     sessions::remember(&session_key, &command, &dir, "saved-agy-session");
     let spec = LaunchSpec {
+        default_access: None,
         session_key: &session_key,
         command_line: &command,
         cwd: &dir,
@@ -1326,6 +1331,7 @@ for line in sys.stdin:
         let mode: crate::evidence::Mode = false.into();
         let key = format!("live-evidence-{}", rand::random::<u64>());
         let req = AcpPrompt {
+            default_access: None,
             session_key: key.clone(),
             cwd: cwd.clone(),
             command_line: format!(
@@ -1435,6 +1441,7 @@ async fn sessions_run_outside_oxi_are_listed_imported_and_forked() {
         "a session an oxi chat uses is not offered again"
     );
     let spec = LaunchSpec {
+        default_access: None,
         session_key: &fork,
         command_line: &command,
         cwd: &dir,
@@ -1450,6 +1457,7 @@ async fn sessions_run_outside_oxi_are_listed_imported_and_forked() {
     let (_approval_tx, approval_rx) = channel();
     let (reply_tx, reply_rx) = oneshot::channel();
     let prompt = AcpPrompt {
+        default_access: None,
         session_key: fork.clone(),
         cwd: dir.clone(),
         command_line: command.clone(),
@@ -1545,6 +1553,7 @@ for line in sys.stdin:
     let (_approval_tx, approval_rx) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let req = AcpPrompt {
+        default_access: None,
         session_key: key.clone(),
         cwd: dir.clone(),
         command_line: format!(
@@ -1706,6 +1715,7 @@ fn questions_reach_the_user_whatever_the_approval_settings_and_logins_can_be_wit
     let (ev_tx, ev_rx) = channel::<AgentEvent>();
     let (appr_tx, appr_rx) = channel::<ApprovalDecision>();
     let prompt = AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.clone(),
         command_line: format!(
@@ -1888,6 +1898,7 @@ fn antigravity_autonomous_turn_ends_after_untagged_usage_update() {
     let (ev_tx, ev_rx) = channel::<AgentEvent>();
     let (_appr_tx, appr_rx) = channel::<ApprovalDecision>();
     let prompt = AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.clone(),
         command_line: format!(
@@ -2057,6 +2068,7 @@ fn antigravity_background_command_is_tracked_across_end_turn_until_wakeup_comple
     let (ev_tx, ev_rx) = channel::<AgentEvent>();
     let (_appr_tx, appr_rx) = channel::<ApprovalDecision>();
     let prompt = AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.clone(),
         command_line: format!(

@@ -115,7 +115,7 @@ impl CodexState {
             "options": [
                 { "value": MODE_DEFAULT, "name": "Agent", "description": "Workspace write access with approval prompts" },
                 { "value": MODE_PLAN, "name": "Plan", "description": "Read-only exploration and planning" },
-                { "value": MODE_FULL_ACCESS, "name": "Full access", "description": "Unrestricted workspace and shell access" }
+                { "value": MODE_FULL_ACCESS, "name": "Full access", "description": "Unrestricted workspace and shell access without command or edit approvals" }
             ]
         }));
 
@@ -518,13 +518,14 @@ pub(super) async fn spawn_conn(
     state.apply_model(spec.model);
     state.apply_effort(spec.effort);
 
-    let previous = config_options::options(spec.session_key, spec.command_line).or_else(|| {
-        let picked = config_options::picked_before_launch(spec.session_key, spec.command_line);
-        (!picked.is_empty()).then(|| Arc::new(picked))
-    });
-    if let Some(prev) = previous.as_deref() {
-        state.restore_previous(prev);
-    }
+    let advertised = state.to_config_options();
+    let previous = config_options::launch_options(
+        spec.session_key,
+        spec.command_line,
+        spec.default_access,
+        &advertised,
+    );
+    state.restore_previous(&previous);
 
     // Resume existing thread (including sessions created under legacy codex-acp!) or start fresh.
     let existing_id = sessions::lookup_with_fallbacks(
@@ -604,9 +605,8 @@ pub(super) async fn spawn_conn(
     }
 
     sessions::remember(spec.session_key, spec.command_line, spec.cwd, &thread_id);
-    let opts_json = state.to_config_options();
     if needs_history {
-        config_options::remember_defaults(spec.command_line, &opts_json);
+        config_options::remember_defaults(spec.command_line, &advertised);
     }
     state.publish();
 
@@ -775,6 +775,15 @@ pub(super) async fn run_prompt(
             let _ = reply.send(Err(e));
             return;
         }
+    };
+    let approval_policy = if !effective_plan_mode && mode == MODE_FULL_ACCESS {
+        ApprovalPolicy {
+            bash: false,
+            write_edit: false,
+            ..approval_policy
+        }
+    } else {
+        approval_policy
     };
     let (approval_policy_str, sandbox_policy) =
         turn_policies(effective_plan_mode, &mode, &cwd, approval_policy);

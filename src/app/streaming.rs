@@ -763,6 +763,9 @@ impl OxiApp {
             self.acp.close(&warm);
         }
         let acp_session_key = self.acp_session_key(key);
+        if session_file.is_some() {
+            self.persist_pending_access(key);
+        }
         let (tx, rx) = relay_waking_ui(self.conv.git_ctx.clone());
         let (approval_tx, approval_rx) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1049,6 +1052,19 @@ impl OxiApp {
         run.approval_tx = Some(approval_tx);
         run.pending_approval = None;
         run.cancel_agent = Some(cancel);
+    }
+
+    pub(crate) fn persist_pending_access(&mut self, key: SessionKey) {
+        let acp_session_key = self.acp_session_key(key);
+        for (command, choice) in std::mem::take(&mut self.run_state_mut(key).pending_access) {
+            if let Err(error) = crate::agent::acp::config_options::remember_access(
+                &acp_session_key,
+                &command,
+                &choice,
+            ) {
+                self.run_state_mut(key).stream_error = Some(format!("Save access mode: {error}"));
+            }
+        }
     }
 
     /// Key of the chat's ACP agent subprocess: its session file, or a synthetic id while unsaved.

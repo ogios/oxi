@@ -459,6 +459,7 @@ pub struct SessionKey {
 
 #[derive(Default)]
 pub struct SessionRunState {
+    pub pending_access: std::collections::HashMap<String, crate::settings::AccessChoice>,
     pub agent_rx: Option<Receiver<AgentEvent>>,
     pub cancel_agent: Option<Arc<AtomicBool>>,
     /// Back-channel to approve/deny mutating tool calls for this run.

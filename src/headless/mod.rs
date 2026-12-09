@@ -102,6 +102,7 @@ struct Run {
 }
 
 struct Prompt {
+    default_access: Option<crate::settings::AccessChoice>,
     text: String,
     attachments: Vec<UserAttachment>,
     plan: Option<bool>,
@@ -997,6 +998,7 @@ impl Server {
             }
         }
         let prompt = Prompt {
+            default_access: serde_json::from_value(params["default_access"].clone()).ok(),
             text: params["text"]
                 .as_str()
                 .unwrap_or_default()
@@ -1195,6 +1197,9 @@ impl Server {
 
         let mut settings = self.settings.clone();
         config.apply_to_settings(&mut settings);
+        if let Some(access) = prompt.default_access {
+            settings.provider_mut(config.provider).default_access = Some(access);
+        }
         // Keep the solo lead's selection until routing so worker names in its prompt cannot switch providers.
         let command_line = effective.effective_acp_command();
         for (config_id, value) in prompt.agent_options {
@@ -1727,6 +1732,7 @@ impl Server {
         let chat = params["chat"].as_str().map(str::to_string);
         let session_key = chat.unwrap_or_else(|| format!("mem:headless:{root}"));
         let request = crate::agent::acp::AcpWarm {
+            default_access: cfg.default_access.clone(),
             session_key,
             cwd: PathBuf::from(root.trim()),
             command_line: cfg.effective_acp_command(),

@@ -124,6 +124,7 @@ impl OxiApp {
             },
             move |rt| {
                 let r = rt.block_on(acp.warm(crate::agent::acp::AcpWarm {
+                    default_access: cfg.default_access.clone(),
                     session_key: acp_session_key,
                     cwd,
                     command_line,
@@ -184,6 +185,7 @@ impl OxiApp {
         session_config.apply_to_settings(&mut settings);
         let cfg = settings.active_config();
         let req = crate::agent::acp::AcpWarm {
+            default_access: cfg.default_access.clone(),
             session_key: acp_session_key,
             cwd: std::path::PathBuf::from(self.conv.workspaces[key.workspace_idx].root_path.trim()),
             command_line: cfg.effective_acp_command(),

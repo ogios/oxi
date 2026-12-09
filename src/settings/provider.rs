@@ -330,6 +330,13 @@ impl Default for SshConfig {
     }
 }
 
+/// A permission value advertised by an ACP provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessChoice {
+    pub id: String,
+    pub value: String,
+}
+
 /// Connection/model configuration for one provider. Exactly one exists per
 /// [`LlmProviderKind`], stored as the values of `AppSettings::providers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -370,6 +377,8 @@ pub struct ProviderConfig {
     /// PATH lookup, and arguments all work as typed.
     #[serde(default)]
     pub acp_command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_access: Option<AccessChoice>,
     /// Accept self-signed / invalid TLS certificates from this provider's endpoint.
     /// `None` = the provider's default ([`LlmProviderKind::self_signed_tls_by_default`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -620,6 +629,7 @@ impl From<ProviderProfile> for ProviderConfig {
             effort: p.effort,
             location: p.location,
             acp_command: String::new(),
+            default_access: None,
             allow_self_signed_tls: None,
         }
     }

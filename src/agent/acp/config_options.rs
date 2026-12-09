@@ -17,6 +17,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+pub(crate) use super::modes::is_plan;
+use crate::settings::AccessChoice;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -50,6 +52,20 @@ pub struct AcpConfigValue {
 }
 
 impl AcpConfigOption {
+    /// The agent's permission option: its `mode` select (plan aside, which oxi's Plan toggle
+    /// drives).
+    pub fn is_permission_mode(&self) -> bool {
+        let kind = if self.category.is_empty() {
+            self.id.as_str()
+        } else {
+            self.category.as_str()
+        };
+        matches!(
+            kind,
+            "mode" | "collaboration_mode" | "permission_mode" | "approval_mode"
+        ) && matches!(self.kind, AcpConfigKind::Select { .. })
+    }
+
     pub fn is_model(&self) -> bool {
         self.category == "model" || self.id == "model"
     }
@@ -157,6 +173,10 @@ pub(crate) fn show(session_key: &str, command_line: &str, options: Vec<AcpConfig
 }
 
 pub(super) fn forget(session_key: &str) {
+    ACCESS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(key, _), _| key != session_key);
     let mut registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(map) = registry.as_mut() {
         map.retain(|(key, _), _| key != session_key);
@@ -177,6 +197,77 @@ static PICKS: Mutex<Option<HashMap<Key, Picks>>> = Mutex::new(None);
 /// The options each launch command advertised on its last `session/new`, before oxi changed
 /// anything; loaded from disk on first use.
 static DEFAULTS: Mutex<Option<HashMap<String, Arc<Vec<AcpConfigOption>>>>> = Mutex::new(None);
+
+/// Explicit access choices are scoped to the local chat file and launch command.
+static ACCESS: std::sync::LazyLock<Mutex<HashMap<Key, Option<AccessChoice>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn access_path(session: &str, command: &str) -> std::path::PathBuf {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{session}\0{command}").as_bytes());
+    crate::app_dirs::data_dir().join("acp/access").join(
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+    )
+}
+
+pub(crate) fn remember_access(
+    session: &str,
+    command: &str,
+    choice: &AccessChoice,
+) -> Result<(), String> {
+    let mut cache = ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    if !session.starts_with("mem:") {
+        let bytes = serde_json::to_vec(choice).map_err(|e| e.to_string())?;
+        crate::fsutil::write_atomic_private(&access_path(session, command), &bytes)?;
+    }
+    cache.insert((session.into(), command.into()), Some(choice.clone()));
+    Ok(())
+}
+
+pub(crate) fn chat_access(session: &str, command: &str) -> Option<AccessChoice> {
+    ACCESS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((session.into(), command.into()))
+        .or_insert_with(|| {
+            if session.starts_with("mem:") {
+                return None;
+            }
+            let bytes = std::fs::read(access_path(session, command)).ok()?;
+            match bytes.as_slice() {
+                b"full_access" | b"default" => Some(AccessChoice {
+                    id: "mode".into(),
+                    value: String::from_utf8(bytes).ok()?,
+                }),
+                _ => serde_json::from_slice(&bytes).ok(),
+            }
+        })
+        .clone()
+}
+
+pub(super) fn launch_access(
+    session: &str,
+    command: &str,
+    default: Option<&AccessChoice>,
+    options: &[AcpConfigOption],
+) -> Option<AcpConfigOption> {
+    let choice = chat_access(session, command).or_else(|| default.cloned())?;
+    let mut option = options
+        .iter()
+        .find(|o| o.id == choice.id && o.is_permission_mode())?
+        .clone();
+    let AcpConfigKind::Select { current, values } = &mut option.kind else {
+        return None;
+    };
+    if is_plan(&choice.value) || !values.iter().any(|v| v.value == choice.value) {
+        return None;
+    }
+    *current = choice.value;
+    Some(option)
+}
 
 fn defaults_path() -> std::path::PathBuf {
     crate::app_dirs::data_dir()
@@ -231,8 +322,27 @@ pub(super) fn remember_defaults(command_line: &str, options: &Value) {
 
 /// What to show for a chat whose agent is not running: the command's remembered options with
 /// the values picked since applied. `None` when this command never ran.
-pub fn before_launch(session_key: &str, command_line: &str) -> Option<Arc<Vec<AcpConfigOption>>> {
+pub fn before_launch(
+    session_key: &str,
+    command_line: &str,
+    default: Option<&AccessChoice>,
+) -> Option<Arc<Vec<AcpConfigOption>>> {
     let mut options = with_defaults(|map| map.get(command_line).cloned())?;
+    if super::backend::BackendKind::detect(command_line) == super::backend::BackendKind::CodexNative
+    {
+        set_value(
+            Arc::<Vec<_>>::make_mut(&mut options),
+            "mode",
+            &Value::from("default"),
+        );
+    }
+    if let Some(access) = launch_access(session_key, command_line, default, &options)
+        && let Some(option) = Arc::make_mut(&mut options)
+            .iter_mut()
+            .find(|o| o.id == access.id)
+    {
+        *option = access;
+    }
     let picks = PICKS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(picks) = picks
         .as_ref()
@@ -258,7 +368,7 @@ pub(crate) fn picked_before_launch(session_key: &str, command_line: &str) -> Vec
         };
         picks.iter().map(|(id, _)| id.clone()).collect()
     };
-    before_launch(session_key, command_line)
+    before_launch(session_key, command_line, None)
         .map(|options| {
             options
                 .iter()
@@ -267,6 +377,31 @@ pub(crate) fn picked_before_launch(session_key: &str, command_line: &str) -> Vec
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Restore live chat choices, then fill an unset permission from the provider preference.
+pub(super) fn launch_options(
+    session: &str,
+    command: &str,
+    default: Option<&AccessChoice>,
+    advertised: &Value,
+) -> Vec<AcpConfigOption> {
+    let mut previous = options(session, command)
+        .map(|opts| opts.as_ref().clone())
+        .unwrap_or_else(|| picked_before_launch(session, command));
+    let available = parse(advertised);
+    previous.retain(|option| {
+        if !option.is_permission_mode() { return true; }
+        let AcpConfigKind::Select { current, .. } = &option.kind else { return false; };
+        !is_plan(current) && available.iter().any(|live| live.id == option.id && live.is_permission_mode()
+            && matches!(&live.kind, AcpConfigKind::Select { values, .. } if values.iter().any(|v| &v.value == current)))
+    });
+    if !previous.iter().any(AcpConfigOption::is_permission_mode)
+        && let Some(access) = launch_access(session, command, default, &available)
+    {
+        previous.push(access);
+    }
+    previous
 }
 
 fn set_value(list: &mut [AcpConfigOption], id: &str, value: &Value) {
@@ -313,6 +448,48 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn access_choice_survives_a_cold_load_for_only_its_chat_and_command() {
+        let session = format!("test-{}", rand::random::<u64>());
+        let command = "codex app-server";
+        let key = (session.clone(), command.to_owned());
+        for full in [true, false] {
+            let choice = AccessChoice {
+                id: "mode".into(),
+                value: if full { "full_access" } else { "default" }.into(),
+            };
+            remember_access(&session, command, &choice).unwrap();
+            ACCESS.lock().unwrap().remove(&key);
+            assert_eq!(chat_access(&session, command), Some(choice));
+            assert!(chat_access(&session, "another codex command").is_none());
+            assert!(chat_access(&format!("{session}-other"), command).is_none());
+        }
+        std::fs::remove_file(access_path(&session, command)).unwrap();
+    }
+
+    #[test]
+    fn provider_permission_applies_only_to_supported_values_without_a_chat_override() {
+        let session = format!("mem:{}", rand::random::<u64>());
+        let command = "test-adapter";
+        let options = json!([{"id":"access", "category":"permission_mode", "type":"select",
+            "currentValue":"ask", "options":[{"value":"ask","name":"Ask"},{"value":"edit","name":"Edit"}]}]);
+        let choice = |value: &str| AccessChoice {
+            id: "access".into(),
+            value: value.into(),
+        };
+        let launch =
+            |value: &str| launch_options(&session, command, Some(&choice(value)), &options);
+        assert!(launch("unknown").is_empty());
+        assert!(
+            matches!(&launch("edit")[0].kind, AcpConfigKind::Select { current, .. } if current == "edit")
+        );
+        remember_access(&session, command, &choice("ask")).unwrap();
+        assert!(
+            matches!(&launch("edit")[0].kind, AcpConfigKind::Select { current, .. } if current == "ask")
+        );
+        forget(&session);
+    }
+
+    #[test]
     fn parses_selects_groups_and_booleans() {
         let options = parse(&json!([
             {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
@@ -342,7 +519,7 @@ mod tests {
     #[test]
     fn remembered_options_show_before_launch_with_picks_kept_for_it() {
         let command = "agent --before-launch";
-        assert!(before_launch("chat", command).is_none());
+        assert!(before_launch("chat", command, None).is_none());
         remember_defaults(
             command,
             &json!([
@@ -352,11 +529,11 @@ mod tests {
             ]),
         );
         set_local("chat", command, "fast", &json!(true));
-        let shown = before_launch("chat", command).unwrap();
+        let shown = before_launch("chat", command, None).unwrap();
         assert_eq!(shown[1].kind, AcpConfigKind::Boolean(true));
         // Another chat on the same command still sees the agent's defaults.
         assert_eq!(
-            before_launch("other", command).unwrap()[1].kind,
+            before_launch("other", command, None).unwrap()[1].kind,
             AcpConfigKind::Boolean(false)
         );
         let picked = picked_before_launch("chat", command);

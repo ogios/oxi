@@ -446,6 +446,9 @@ impl OxiApp {
                 {
                     session.messages[index] = stored;
                 }
+                if new_chat {
+                    self.persist_pending_access(key);
+                }
                 if new_chat && key == self.active_session_key() {
                     self.persist_active_session_selection();
                 }
@@ -809,6 +812,12 @@ impl OxiApp {
             ));
         }
         let config = self.ensure_session_config(key);
+        let provider = self.conv.settings.provider(config.provider);
+        let default_access = crate::agent::acp::config_options::chat_access(
+            &self.acp_session_key(key),
+            &provider.effective_acp_command(),
+        )
+        .or_else(|| provider.default_access.clone());
         let agent_options = self.remote_option_picks(key);
         let (plan, evidence) = self
             .run_state(key)
@@ -843,6 +852,7 @@ impl OxiApp {
             "title": session.title,
             "history_hash": protocol::messages_hash(history),
             "agent_options": agent_options,
+            "default_access": default_access,
         });
         if chat.is_none() {
             params.as_object_mut().expect("object").remove("chat");

@@ -507,6 +507,10 @@ for line in sys.stdin:
         let (ev_tx, _ev_rx) = channel();
         let (_ap_tx, ap_rx) = channel();
         rt.block_on(mgr.prompt(AcpPrompt {
+            default_access: Some(crate::settings::AccessChoice {
+                id: "mode".into(),
+                value: "full_access".into(),
+            }),
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: cmd_line.clone(),
@@ -522,7 +526,7 @@ for line in sys.stdin:
             resources: Vec::new(),
             event_tx: ev_tx,
             approval_rx: ap_rx,
-            approval_policy: ApprovalPolicy::disabled(),
+            approval_policy: ApprovalPolicy::new(true, true),
             bash_allowlist: Vec::new(),
             allowed_tools: Vec::new(),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -546,6 +550,8 @@ for line in sys.stdin:
     );
     assert_eq!(starts[0]["sandboxPolicy"]["type"], "readOnly");
     assert_eq!(starts[1]["collaborationMode"]["mode"], "default");
+    assert_eq!(starts[1]["sandboxPolicy"]["type"], "dangerFullAccess");
+    assert_eq!(starts[1]["approvalPolicy"], "never");
     assert!(starts[2].get("collaborationMode").is_none());
     mgr.close(&session_key);
 }
@@ -564,6 +570,7 @@ fn prompt_then_stop(
     let (ev_tx, ev_rx) = channel();
     let (_ap_tx, ap_rx) = channel();
     let req = AcpPrompt {
+        default_access: None,
         session_key: session_key.to_owned(),
         cwd: cwd.to_path_buf(),
         command_line: command_line.to_owned(),
@@ -855,6 +862,7 @@ for line in sys.stdin:
     // 1) Warm discovers models, options, and skills.
     let models = rt
         .block_on(mgr.warm(AcpWarm {
+            default_access: None,
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: cmd_line.clone(),
@@ -911,6 +919,7 @@ for line in sys.stdin:
     });
 
     rt.block_on(mgr.prompt(AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: cmd_line.clone(),
@@ -1120,6 +1129,10 @@ for line in sys.stdin:
     // 1) Warm discovers models, commands, and options.
     let models = rt
         .block_on(mgr.warm(AcpWarm {
+            default_access: Some(crate::settings::AccessChoice {
+                id: "mode".into(),
+                value: "acceptEdits".into(),
+            }),
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: cmd_line.clone(),
@@ -1130,6 +1143,16 @@ for line in sys.stdin:
         }))
         .unwrap();
     assert_eq!(models, vec!["default", "sonnet"]);
+    assert!(
+        std::fs::read_to_string(&log_file)
+            .unwrap()
+            .lines()
+            .any(|line| {
+                let msg: Value = serde_json::from_str(line).unwrap();
+                msg["request"]["subtype"] == "set_permission_mode"
+                    && msg["request"]["mode"] == "acceptEdits"
+            })
+    );
     assert!(
         commands::available(&cmd_line, dir.path())
             .iter()
@@ -1175,6 +1198,7 @@ for line in sys.stdin:
     });
 
     rt.block_on(mgr.prompt(AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: cmd_line.clone(),
@@ -1246,6 +1270,7 @@ for line in sys.stdin:
     let (ev_tx2, ev_rx2) = channel();
     let (_ap_tx2, ap_rx2) = channel();
     rt.block_on(mgr.prompt(AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: cmd_line.clone(),
@@ -1302,6 +1327,7 @@ fn codex_acp_session_resumes_in_native_app_server() {
         let (ev_tx, ev_rx) = channel();
         let (_ap_tx, ap_rx) = channel();
         rt.block_on(mgr.prompt(AcpPrompt {
+            default_access: None,
             session_key: key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: command.into(),
@@ -1380,6 +1406,7 @@ fn codex_native_live_plan_mode() {
     let mgr = AcpManager::spawn();
     let models = rt
         .block_on(mgr.warm(AcpWarm {
+            default_access: None,
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: command.into(),
@@ -1393,6 +1420,7 @@ fn codex_native_live_plan_mode() {
         let (ev_tx, ev_rx) = channel();
         let (_ap_tx, ap_rx) = channel();
         rt.block_on(mgr.prompt(AcpPrompt {
+            default_access: None,
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: command.into(),
@@ -1450,6 +1478,7 @@ fn codex_native_live_smoke() {
     let mgr = AcpManager::spawn();
     let models = rt
         .block_on(mgr.warm(AcpWarm {
+            default_access: None,
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: command.into(),
@@ -1463,6 +1492,7 @@ fn codex_native_live_smoke() {
     let (ev_tx, ev_rx) = channel();
     let (_ap_tx, ap_rx) = channel();
     rt.block_on(mgr.prompt(AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: command.into(),
@@ -1513,6 +1543,7 @@ fn codex_native_live_smoke() {
         &thread_id,
     );
     rt.block_on(mgr.warm(AcpWarm {
+        default_access: None,
         session_key: legacy_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: command.into(),
@@ -1539,6 +1570,7 @@ fn claude_native_live_smoke() {
     let mgr = AcpManager::spawn();
     let models = rt
         .block_on(mgr.warm(AcpWarm {
+            default_access: None,
             session_key: session_key.clone(),
             cwd: dir.path().to_path_buf(),
             command_line: crate::settings::ProviderConfig::DEFAULT_ACP_COMMAND.into(),
@@ -1552,6 +1584,7 @@ fn claude_native_live_smoke() {
     let (ev_tx, ev_rx) = channel();
     let (_ap_tx, ap_rx) = channel();
     rt.block_on(mgr.prompt(AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: crate::settings::ProviderConfig::DEFAULT_ACP_COMMAND.into(),
@@ -1657,6 +1690,7 @@ for line in sys.stdin:
     let (ev_tx, ev_rx) = channel();
     let (_ap_tx, ap_rx) = channel();
     let req = AcpPrompt {
+        default_access: None,
         session_key: session_key.clone(),
         cwd: dir.path().to_path_buf(),
         command_line: cmd_line.clone(),
