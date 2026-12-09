@@ -410,18 +410,53 @@ pub(crate) fn system_cjk_fonts() -> &'static [FontData] {
     SYSTEM_CJK_FONTS.get_or_init(find_system_cjk_fonts)
 }
 
-/// Pick the fewest faces that cover [`CJK_SAMPLES`], preferring [`CJK_FAMILIES`].
+/// Query Fontconfig's `sans-serif` fallback chain on Linux so CJK glyph selection respects the
+/// user's system font configuration (e.g. preferring SC over JP/KR).
+#[cfg(target_os = "linux")]
+fn fontconfig_fallback_families() -> Vec<String> {
+    let Ok(output) = std::process::Command::new("fc-match")
+        .args(["-s", "--format=%{family}\n", "sans-serif"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut families = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let family = line.split(',').next().unwrap_or("").trim();
+        if !family.is_empty() && seen.insert(family.to_owned()) {
+            families.push(family.to_owned());
+        }
+    }
+    families
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fontconfig_fallback_families() -> Vec<String> {
+    Vec::new()
+}
+
+/// Pick the fewest faces that cover [`CJK_SAMPLES`], preferring Fontconfig's fallback chain on
+/// Linux and [`CJK_FAMILIES`] otherwise.
 fn find_system_cjk_fonts() -> Vec<FontData> {
     use skrifa::MetadataProvider as _;
     let db = &system_fonts().db;
-    let preferred = CJK_FAMILIES.iter().filter_map(|name| {
-        db.query(&fontdb::Query {
-            families: &[fontdb::Family::Name(name)],
-            weight: fontdb::Weight::NORMAL,
-            stretch: fontdb::Stretch::Normal,
-            style: fontdb::Style::Normal,
-        })
-    });
+    let fc_families = fontconfig_fallback_families();
+    let preferred = fc_families
+        .iter()
+        .map(String::as_str)
+        .chain(CJK_FAMILIES.iter().copied())
+        .filter_map(|name| {
+            db.query(&fontdb::Query {
+                families: &[fontdb::Family::Name(name)],
+                weight: fontdb::Weight::NORMAL,
+                stretch: fontdb::Stretch::Normal,
+                style: fontdb::Style::Normal,
+            })
+        });
     let others = db
         .faces()
         .filter(|face| face.weight == fontdb::Weight::NORMAL && face.style == fontdb::Style::Normal)
