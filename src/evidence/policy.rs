@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::EvidenceReport;
 
@@ -46,73 +45,7 @@ impl WorkspaceState {
     }
 
     pub fn capture(cwd: &Path) -> Result<Self, String> {
-        if let Ok(snapshot) = crate::git::checkpoint::snapshot(cwd) {
-            return Ok(Self::from_snapshot(&snapshot));
-        }
-        // Non-git workspaces still need change detection, without following symlinks out of them.
-        let root = cwd.canonicalize().map_err(|e| e.to_string())?;
-        let mut hash = Sha256::new();
-        let walker = ignore::WalkBuilder::new(&root)
-            .hidden(false)
-            .require_git(false)
-            .sort_by_file_path(|a, b| a.cmp(b))
-            .filter_entry(|entry| {
-                entry.depth() == 0
-                    || !matches!(
-                        entry.file_name().to_str(),
-                        Some(".git" | "target" | "node_modules" | ".venv" | "venv")
-                    )
-            })
-            .build();
-        for entry in walker {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path();
-            let relative = path
-                .strip_prefix(&root)
-                .map_err(|e| e.to_string())?
-                .to_string_lossy();
-            hash.update((relative.len() as u64).to_le_bytes());
-            hash.update(relative.as_bytes());
-            let metadata = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-            hash.update([u8::from(metadata.permissions().readonly())]);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                hash.update((metadata.permissions().mode() & 0o111).to_le_bytes());
-            }
-            if path.is_symlink() {
-                hash.update(b"l");
-                let target = std::fs::read_link(path).map_err(|e| e.to_string())?;
-                let target = target.to_string_lossy();
-                hash.update((target.len() as u64).to_le_bytes());
-                hash.update(target.as_bytes());
-            } else if path.is_file() {
-                hash.update(b"f");
-                hash.update(metadata.len().to_le_bytes());
-                use std::io::Read;
-                let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-                let mut bytes = [0; 64 * 1024];
-                loop {
-                    let n = file.read(&mut bytes).map_err(|e| e.to_string())?;
-                    if n == 0 {
-                        break;
-                    }
-                    hash.update(&bytes[..n]);
-                }
-            } else {
-                hash.update(b"d");
-            }
-        }
-        Ok(Self {
-            root: root.to_string_lossy().into_owned(),
-            tree: format!(
-                "sha256:{}",
-                hash.finalize()
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>()
-            ),
-        })
+        crate::git::checkpoint::snapshot(cwd).map(|snapshot| Self::from_snapshot(&snapshot))
     }
 }
 
@@ -317,18 +250,16 @@ mod tests {
     }
 
     #[test]
-    fn informational_turns_do_not_request_proof_in_git_or_plain_folders() {
-        for git in [false, true] {
-            let fixture = Fixture::new(git);
-            let decision = fixture.inspect();
-            assert!(!decision.report.requested);
-            assert!(decision.problems.is_empty());
-        }
+    fn informational_turns_do_not_request_proof_in_git_repos() {
+        let fixture = Fixture::new(true);
+        let decision = fixture.inspect();
+        assert!(!decision.report.requested);
+        assert!(decision.problems.is_empty());
     }
 
     #[test]
     fn enabling_or_disabling_during_a_turn_changes_its_final_decision() {
-        let fixture = Fixture::new(false);
+        let fixture = Fixture::new(true);
         let running = fixture.policy.clone();
         fixture.policy.mode.set(false);
         std::fs::write(fixture.cwd.join("code.txt"), "after").unwrap();
@@ -342,34 +273,32 @@ mod tests {
 
     #[test]
     fn persisted_proof_is_reused_only_for_the_same_workspace_state() {
-        for git in [false, true] {
-            let mut fixture = Fixture::new(git);
-            let report = fixture.proof();
-            assert!(report.valid_for(&WorkspaceState::capture(&fixture.cwd).unwrap()));
-            let restored: EvidenceReport =
-                serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
-            fixture.policy.previous = Arc::new(vec![restored]);
-            fixture.policy.pending_changes = true;
-            let next_dir = fixture.root.join("next");
-            let mut marker = evidence::current_turn(&fixture.dir).unwrap();
-            marker.baseline = Some(WorkspaceState::capture(&fixture.cwd).unwrap());
-            evidence::begin_turn(&next_dir, &marker).unwrap();
-            fixture.dir = next_dir;
-            assert!(
-                !fixture.inspect().report.requested,
-                "the existing card already covers this state"
-            );
-            std::fs::write(fixture.cwd.join("code.txt"), "new change").unwrap();
-            assert!(
-                fixture.inspect().report.requested,
-                "old proof must not cover a new change"
-            );
-        }
+        let mut fixture = Fixture::new(true);
+        let report = fixture.proof();
+        assert!(report.valid_for(&WorkspaceState::capture(&fixture.cwd).unwrap()));
+        let restored: EvidenceReport =
+            serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+        fixture.policy.previous = Arc::new(vec![restored]);
+        fixture.policy.pending_changes = true;
+        let next_dir = fixture.root.join("next");
+        let mut marker = evidence::current_turn(&fixture.dir).unwrap();
+        marker.baseline = Some(WorkspaceState::capture(&fixture.cwd).unwrap());
+        evidence::begin_turn(&next_dir, &marker).unwrap();
+        fixture.dir = next_dir;
+        assert!(
+            !fixture.inspect().report.requested,
+            "the existing card already covers this state"
+        );
+        std::fs::write(fixture.cwd.join("code.txt"), "new change").unwrap();
+        assert!(
+            fixture.inspect().report.requested,
+            "old proof must not cover a new change"
+        );
     }
 
     #[test]
     fn resubmitting_an_old_check_cannot_make_it_fresh_again() {
-        let fixture = Fixture::new(false);
+        let fixture = Fixture::new(true);
         fixture.proof();
         std::fs::write(fixture.cwd.join("code.txt"), "new change").unwrap();
         let context = evidence::tools::Context {
@@ -412,7 +341,7 @@ mod tests {
     #[test]
     fn earlier_unverified_agent_edits_are_pending_but_covered_edits_are_not() {
         use crate::model::{AssistantBlock, ChatMessage};
-        let fixture = Fixture::new(false);
+        let fixture = Fixture::new(true);
         let mut message = ChatMessage::streaming_assistant(None);
         message.blocks.push(AssistantBlock::Tool {
             name: "edit".into(),
@@ -433,13 +362,12 @@ mod tests {
     }
 
     #[test]
-    fn generated_and_ignored_files_do_not_trigger_plain_folder_verification() {
-        let fixture = Fixture::new(false);
-        std::fs::write(fixture.cwd.join(".gitignore"), "generated.txt\n").unwrap();
-        let before = WorkspaceState::capture(&fixture.cwd).unwrap();
-        std::fs::create_dir_all(fixture.cwd.join("target")).unwrap();
-        std::fs::write(fixture.cwd.join("target/output"), "build").unwrap();
-        std::fs::write(fixture.cwd.join("generated.txt"), "generated").unwrap();
-        assert_eq!(before, WorkspaceState::capture(&fixture.cwd).unwrap());
+    fn non_git_workspace_capture_is_skipped() {
+        let root =
+            std::env::temp_dir().join(format!("oxi-evidence-nongit-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("code.txt"), "hello").unwrap();
+        assert!(WorkspaceState::capture(&root).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
