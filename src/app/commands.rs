@@ -723,11 +723,9 @@ impl OxiApp {
                 Action::Copy => input.events.push(egui::Event::Copy),
                 Action::Cut => input.events.push(egui::Event::Cut),
                 Action::Paste => {
-                    let text = arboard::Clipboard::new()
-                        .and_then(|mut clipboard| clipboard.get_text())
-                        .unwrap_or_default()
-                        .replace("\r\n", "\n");
-                    if text.is_empty() {
+                    if let Some(text) = super::sessions::clipboard_text() {
+                        input.events.push(egui::Event::Paste(text));
+                    } else {
                         // No text: let the composer's image paste see the chord.
                         input.modifiers = cmd();
                         input.events.push(egui::Event::Key {
@@ -737,8 +735,6 @@ impl OxiApp {
                             repeat: false,
                             modifiers: cmd(),
                         });
-                    } else {
-                        input.events.push(egui::Event::Paste(text));
                     }
                 }
                 Action::Run(action) => self.pending_app_actions.push(action),

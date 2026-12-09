@@ -103,10 +103,7 @@ impl OxiApp {
                 ui.close();
             }
             if ui.button("Paste").clicked() {
-                // An image on the clipboard becomes an attachment, same as Cmd/Ctrl+V.
-                if !self.paste_clipboard_image()
-                    && let Some(text) = read_clipboard_text()
-                {
+                if let Some(text) = crate::app::sessions::clipboard_text() {
                     if self.attach_large_paste(&text) {
                         ui.close();
                         return;
@@ -115,6 +112,8 @@ impl OxiApp {
                     let range = selection.clone().unwrap_or(at..at);
                     let caret = replace_char_range(&mut self.conv.composer.input, range, &text);
                     set_char_range(ui.ctx(), input_id, caret..caret);
+                } else {
+                    self.paste_clipboard_image();
                 }
                 ui.close();
             }
@@ -162,14 +161,6 @@ fn replace_char_range(text: &mut String, range: std::ops::Range<usize>, insert: 
     let end = char_to_byte(text, range.end);
     text.replace_range(start..end, insert);
     range.start + insert.chars().count()
-}
-
-fn read_clipboard_text() -> Option<String> {
-    arboard::Clipboard::new()
-        .ok()?
-        .get_text()
-        .ok()
-        .filter(|t| !t.is_empty())
 }
 
 #[cfg(target_os = "linux")]

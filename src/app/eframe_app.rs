@@ -15,40 +15,92 @@ impl eframe::App for OxiApp {
         self.take_menu_actions();
         self.replay_queued_actions(ctx, raw_input);
         self.route_transcript_right_click(ctx, raw_input);
-        if self.conv.settings_page.open
+
+        let window_blurred = raw_input
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::WindowFocused(false)));
+        if window_blurred
+            || self.conv.settings_page.open
             || !ctx.memory(|m| m.has_focus(egui::Id::new("composer_input")))
         {
+            self.clipboard_image_paste_key_down = false;
+            self.composer_v_key_pressed = false;
+            self.composer_paste_event_seen = false;
             return;
         }
 
-        // A bitmap-only Windows clipboard may produce Ctrl+V but no `Paste(String)`. Inspect raw
-        // input before egui consumes it, and suppress normal paste only if an image was attached.
-        let paste_requested = raw_input.events.iter().any(|event| match event {
-            egui::Event::Paste(_) => true,
+        let is_v_or_paste_key = |event: &egui::Event| match event {
             egui::Event::Key {
-                key: Key::V,
-                pressed: true,
+                key,
+                pressed,
                 modifiers,
                 ..
-            } => modifiers.command,
+            } if *key == Key::V || *key == Key::Paste => Some((*key, *pressed, *modifiers)),
+            _ => None,
+        };
+        let has_v_release = raw_input
+            .events
+            .iter()
+            .any(|event| matches!(is_v_or_paste_key(event), Some((_, false, _))));
+
+        // Rich clipboard data may offer both an image and text. A text paste belongs to TextEdit.
+        if raw_input
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::Paste(_)))
+        {
+            self.composer_paste_event_seen = !has_v_release;
+            return;
+        }
+
+        let image_paste_key = |event: &egui::Event| match is_v_or_paste_key(event) {
+            Some((Key::Paste, true, _)) => true,
+            Some((_, true, modifiers)) => modifiers.command,
             _ => false,
-        });
-        // Try the bitmap clipboard globally. This also covers a freshly opened app where the
-        // composer requests focus during this frame but wasn't focused in the previous frame.
-        if paste_requested && self.paste_clipboard_image() {
-            self.clipboard_image_paste_key_down = true;
-            raw_input.events.retain(|event| {
-                !matches!(event, egui::Event::Paste(_))
-                    && !matches!(
-                        event,
-                        egui::Event::Key {
-                            key: Key::V,
-                            pressed: true,
-                            modifiers,
-                            ..
-                        } if modifiers.command
-                    )
-            });
+        };
+        if raw_input.events.iter().any(image_paste_key) {
+            self.composer_v_key_pressed = !has_v_release;
+            if !self.clipboard_image_paste_key_down && self.paste_clipboard_image() {
+                self.clipboard_image_paste_key_down = !has_v_release;
+                raw_input.events.retain(|event| !image_paste_key(event));
+            }
+            return;
+        }
+
+        // egui-winit consumes Ctrl+V / Cmd+V key-press events when asking the OS clipboard for
+        // text. When the clipboard holds only an image (or Wayland text read fails in
+        // smithay-clipboard), egui-winit emits neither Event::Paste nor Key::V(pressed: true),
+        // but still emits Key::V(pressed: false) on release. Detect that unmatched release.
+        let mut trigger_fallback_paste = false;
+        for event in &raw_input.events {
+            if let Some((key, pressed, modifiers)) = is_v_or_paste_key(event) {
+                if pressed {
+                    self.composer_v_key_pressed = true;
+                } else {
+                    let was_handled = self.composer_v_key_pressed
+                        || self.composer_paste_event_seen
+                        || self.clipboard_image_paste_key_down;
+                    let is_paste_release = key == Key::Paste || modifiers.command;
+                    if !was_handled && is_paste_release {
+                        trigger_fallback_paste = true;
+                    }
+                    self.composer_v_key_pressed = false;
+                    self.composer_paste_event_seen = false;
+                    #[cfg(not(windows))]
+                    {
+                        self.clipboard_image_paste_key_down = false;
+                    }
+                }
+            }
+        }
+
+        if trigger_fallback_paste {
+            if let Some(text) = super::sessions::clipboard_text() {
+                raw_input.events.push(egui::Event::Paste(text));
+            } else {
+                self.paste_clipboard_image();
+            }
         }
     }
 
@@ -321,9 +373,10 @@ impl OxiApp {
             unsafe { GetAsyncKeyState(VK_CONTROL as i32) < 0 && GetAsyncKeyState('V' as i32) < 0 };
         if down && !self.clipboard_image_paste_key_down {
             // Clipboard access can transiently fail when another Windows process still owns the
-            // global clipboard lock. Keep retrying on subsequent frames while Ctrl+V is held,
-            // and latch only after an image was actually consumed.
-            self.clipboard_image_paste_key_down = self.paste_clipboard_image();
+            // global clipboard lock. Retry while Ctrl+V is held until text is available or
+            // the image paste is handled.
+            self.clipboard_image_paste_key_down =
+                super::sessions::clipboard_text().is_some() || self.paste_clipboard_image();
             if !self.clipboard_image_paste_key_down {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             }

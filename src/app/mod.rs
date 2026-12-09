@@ -108,6 +108,12 @@ pub struct OxiApp {
     /// Windows bitmap-only clipboards do not generate egui paste events. This latches the
     /// physical Ctrl+V chord so one key press attaches at most one image.
     clipboard_image_paste_key_down: bool,
+    /// True after a normal `Key::V` press was seen in `raw_input`, so its matching release is not
+    /// mistaken for an `egui-winit`-consumed `Ctrl+V`.
+    composer_v_key_pressed: bool,
+    /// True after `egui::Event::Paste` arrived in `raw_input`, so the following `Key::V` release
+    /// does not paste a second time.
+    composer_paste_event_seen: bool,
     /// Size of the fixed part of every request (system prompt + tool definitions), reused by the
     /// per-frame context meter. See [`OxiApp::estimated_session_context_chars`].
     context_overhead_cache: std::cell::RefCell<Option<composer::ContextOverhead>>,
@@ -354,6 +360,8 @@ impl OxiApp {
             mcp: crate::agent::mcp::McpManager::new(),
             voice,
             clipboard_image_paste_key_down: false,
+            composer_v_key_pressed: false,
+            composer_paste_event_seen: false,
             #[cfg(target_os = "macos")]
             menu_bar: None,
             queued_actions: Vec::new(),

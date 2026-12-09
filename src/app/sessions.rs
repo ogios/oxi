@@ -556,6 +556,15 @@ impl OxiApp {
     }
 }
 
+pub(super) fn clipboard_text() -> Option<String> {
+    arboard::Clipboard::new()
+        .ok()?
+        .get_text()
+        .ok()
+        .filter(|text| !text.is_empty())
+        .map(|text| text.replace("\r\n", "\n"))
+}
+
 /// The image in the OS clipboard as PNG bytes; `None` when it holds no image. egui's paste event
 /// carries text only, so bitmap formats (notably Windows screenshots / Snipping Tool) are read
 /// explicitly and encoded into the same PNG byte format used by normal attachments.
